@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using Microsoft.Win32;
 using StickyNote.Models;
+using StickyNote.Data;
 using StickyNote.Services;
 using StickyNote.Utilities;
 using StickyNote.Views;
@@ -19,10 +20,11 @@ namespace StickyNote
         private AutosaveService autosave;
         private TrayService tray;
         private SettingsWindow settings;
+        private NoteWindows noteWindows;
         private bool exiting, restoring, saveErrorShown;
         private bool? installationStartupChoice;
         public NoteService Notes { get; private set; }
-        public BackupService Backups { get; private set; }
+        private BackupService backups;
         // INIT: compose services and show UI.
         protected override void OnStartup(StartupEventArgs e)
         {
@@ -101,9 +103,10 @@ namespace StickyNote
         {
             var loaded = storage.Load();
             ReadInstallationStartup(loaded.settings);
-            Notes = new NoteService(loaded.settings, RequestSave, log);
+            Notes = new NoteService(loaded.settings, RequestSave);
+            noteWindows = new NoteWindows(Notes, log);
             autosave = new AutosaveService(storage, Notes.Snapshot, SaveFailed);
-            Backups = new BackupService(storage);
+            backups = new BackupService(storage);
             Notes.Load(loaded.notes.notes);
             if (installationStartupChoice.HasValue) RequestSave();
         }
@@ -281,6 +284,26 @@ namespace StickyNote
             settings.Activate();
         }
 
+        internal Task ExportBackupAsync(string path)
+        {
+            var snapshot = Notes.Snapshot();
+            return Task.Run(() => backups.Export(path, snapshot));
+        }
+
+        internal Task<BackupDocument> ReadBackupAsync(string path)
+        {
+            return Task.Run(() => backups.Import(path));
+        }
+
+        internal Task SaveSettingsAsync(Settings updated)
+        {
+            Utilities.Validation.Settings(updated);
+            StartupService.Apply(updated.startWithWindows);
+            Notes.Settings = updated;
+            RequestSave();
+            return FlushAsync();
+        }
+
         // REC: apply validated restore transaction.
         public async Task RestoreAsync(BackupDocument data)
         {
@@ -359,7 +382,7 @@ namespace StickyNote
         {
             Dispatcher.BeginInvoke(new Action(() =>
             {
-                if (!exiting) Notes.RepositionAll();
+                if (!exiting) noteWindows.RepositionAll();
             }));
         }
 

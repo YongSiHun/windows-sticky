@@ -2,6 +2,7 @@ using System;
 using System.Threading.Tasks;
 using System.Windows.Threading;
 using StickyNote.Models;
+using StickyNote.Data;
 
 namespace StickyNote.Services
 {

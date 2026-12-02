@@ -16,6 +16,7 @@ namespace StickyNote.Views
         private readonly LogService log;
         private DesktopWidgetService desktop;
         private bool destroying, ready;
+        private string originalTitle;
         // Bind the note and connect editor events before creating the native window.
         public NoteWindow(Note note, NoteService service, LogService log)
         {
@@ -24,7 +25,7 @@ namespace StickyNote.Views
             this.log = log;
             InitializeComponent();
             DataContext = note;
-            TitleBox.LostKeyboardFocus += (s, e) => FinishTitleEdit();
+            TitleBox.LostKeyboardFocus += (s, e) => FinishTitleEdit(true);
             TitleBox.KeyDown += FinishTitleKeyDown;
             InitializeLabels();
             Left = note.x;
@@ -47,10 +48,11 @@ namespace StickyNote.Views
             AddButton.ToolTip = Loc.Get("NewNote");
             DeleteButton.ToolTip = Loc.Get("Delete");
             MenuButton.ToolTip = Loc.Get("Options");
+            System.Windows.Automation.AutomationProperties.SetName(MenuButton, Loc.Get("Options"));
             RestoreButton.ToolTip = Loc.Get("RestoreSize");
             System.Windows.Automation.AutomationProperties.SetName(RestoreButton, Loc.Get("RestoreSize"));
             OpacityLabel.Text = Loc.Get("Opacity");
-            FontLabel.Text = Loc.Get("FontSizeShort");
+            FontLabel.Text = Loc.Get("FontSize");
             System.Windows.Automation.AutomationProperties.SetName(AddButton, Loc.Get("NewNote"));
             System.Windows.Automation.AutomationProperties.SetName(DeleteButton, Loc.Get("Delete"));
             System.Windows.Automation.AutomationProperties.SetName(TitleBox, Loc.Get("Title"));
@@ -184,6 +186,7 @@ namespace StickyNote.Views
         // Select the title so keyboard and mouse entry share the same edit state.
         internal void BeginTitleEdit()
         {
+            originalTitle = note.title;
             TitleDisplay.Visibility = Visibility.Collapsed;
             TitleBox.Visibility = Visibility.Visible;
             TitleBox.Focus();
@@ -198,9 +201,11 @@ namespace StickyNote.Views
             e.Handled = true;
         }
 
-        // End title editing while keeping the current binding value.
-        private void FinishTitleEdit()
+        // Keep live edits available to autosave and let Escape restore the starting title.
+        private void FinishTitleEdit(bool commit)
         {
+            if (TitleBox.Visibility != Visibility.Visible) return;
+            if (!commit) note.title = originalTitle;
             TitleBox.Visibility = Visibility.Collapsed;
             TitleDisplay.Visibility = Visibility.Visible;
         }
@@ -209,7 +214,7 @@ namespace StickyNote.Views
         private void FinishTitleKeyDown(object sender, KeyEventArgs e)
         {
             if (e.Key != Key.Enter && e.Key != Key.Escape) return;
-            FinishTitleEdit();
+            FinishTitleEdit(e.Key == Key.Enter);
             Editor.Focus();
             e.Handled = true;
         }
@@ -220,16 +225,16 @@ namespace StickyNote.Views
             service.Create();
         }
 
-        // UI: the X button uses the same confirmation as the delete menu.
+        // Confirm deletion from the title bar.
         private void DeleteNote(object sender, RoutedEventArgs e)
         {
             Delete();
         }
 
-        // UI: rebuild current note options.
+        // Anchor the existing menu to its button when opened from the title bar.
         private void OpenMenu(object sender, RoutedEventArgs e)
         {
-            ContextMenu = BuildMenu();
+            ContextMenu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
             ContextMenu.PlacementTarget = MenuButton;
             ContextMenu.IsOpen = true;
         }
@@ -249,7 +254,6 @@ namespace StickyNote.Views
         private ContextMenu BuildMenu()
         {
             var menu = new ContextMenu();
-            menu.Items.Add(Item("NewNote", () => service.Create()));
             menu.Items.Add(Item("Duplicate", () => service.Create(note)));
             menu.Items.Add(Item("ShowAll", service.ShowAll));
             menu.Items.Add(Item("RestoreSize", RestoreNoteSize));
@@ -261,9 +265,12 @@ namespace StickyNote.Views
             var modes = ModeMenu();
             menu.Items.Add(modes);
             menu.Items.Add(new Separator());
-            menu.Items.Add(Item("Delete", Delete));
-            menu.Items.Add(new Separator());
             menu.Items.Add(Item("Exit", () => ((App)Application.Current).ExitApplication()));
+            menu.Closed += (s, e) =>
+            {
+                menu.ClearValue(ContextMenu.PlacementProperty);
+                menu.ClearValue(ContextMenu.PlacementTargetProperty);
+            };
             return menu;
         }
 
@@ -294,6 +301,7 @@ namespace StickyNote.Views
                 var item = Item(mode, () => note.displayMode = mode);
                 item.IsCheckable = true;
                 item.IsChecked = note.displayMode == mode;
+                menu.SubmenuOpened += (s, e) => item.IsChecked = note.displayMode == mode;
                 menu.Items.Add(item);
             }
             return menu;

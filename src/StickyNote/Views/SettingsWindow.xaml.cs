@@ -1,5 +1,4 @@
 using System;
-using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -7,7 +6,6 @@ using Microsoft.Win32;
 using StickyNote.Models;
 using StickyNote.Services;
 using StickyNote.Utilities;
-using Validation = StickyNote.Utilities.Validation;
 
 namespace StickyNote.Views
 {
@@ -36,8 +34,9 @@ namespace StickyNote.Views
             FontLabel.Text = Loc.Get("FontSize");
             OpacityLabel.Text = Loc.Get("Opacity");
             ModeLabel.Text = Loc.Get("Mode");
-            DefaultsHint.Text = Loc.Get("DefaultsHint");
-            BackgroundButton.Content = ForegroundButton.Content = Loc.Get("ChooseColor");
+            DefaultsHeading.Text = Loc.Get("NoteDefaults");
+            BackupHeading.Text = Loc.Get("Backup");
+            CancelButton.Content = Loc.Get("Cancel");
             ExportButton.Content = Loc.Get("Export");
             RestoreButton.Content = Loc.Get("Restore");
             SaveButton.Content = Loc.Get("Save");
@@ -61,7 +60,9 @@ namespace StickyNote.Views
         {
             try
             {
-                StartupStatus.Text = Loc.Get(StartupService.IsRegistered() ? "StartupRegistered" : "StartupMissing");
+                bool registered = StartupService.IsRegistered();
+                StartupStatus.Visibility = registered == app.Notes.Settings.startWithWindows ? Visibility.Collapsed : Visibility.Visible;
+                StartupStatus.Text = Loc.Get(registered ? "StartupRegistered" : "StartupMissing");
             }
             catch
             {
@@ -174,25 +175,29 @@ namespace StickyNote.Views
         private static void SetSwatch(Button button, string hex)
         {
             var color = (Color)ColorConverter.ConvertFromString(hex);
+            button.Content = hex;
             button.Background = new SolidColorBrush(color);
-            button.Foreground = new SolidColorBrush(color.R * 299 + color.G * 587 + color.B * 114 > 150000 ? Colors.Black : Colors.White);
+            button.Foreground = color.R * 299 + color.G * 587 + color.B * 114 > 150000 ? Brushes.Black : Brushes.White;
         }
 
-        // CFG: validate and persist defaults.
+        private void CancelClick(object sender, RoutedEventArgs e)
+        {
+            Close();
+        }
+
+        // Freeze the staged inputs until the save completes.
         private async void SaveClick(object sender, RoutedEventArgs e)
         {
+            IsEnabled = false;
             var settings = CaptureSettings();
             try
             {
-                Validation.Settings(settings);
-                StartupService.Apply(settings.startWithWindows);
-                app.Notes.Settings = settings;
-                app.RequestSave();
-                await app.FlushAsync();
+                await app.SaveSettingsAsync(settings);
                 Close();
             }
             catch (Exception error)
             {
+                IsEnabled = true;
                 app.Report("settings-save", error);
             }
         }
@@ -226,8 +231,7 @@ namespace StickyNote.Views
             if (dialog.ShowDialog(this) != true) return;
             try
             {
-                var data = app.Notes.Snapshot();
-                await Task.Run(() => app.Backups.Export(dialog.FileName, data));
+                await app.ExportBackupAsync(dialog.FileName);
                 MessageBox.Show(this, Loc.Get("Success"));
             }
             catch (Exception error)
@@ -246,7 +250,7 @@ namespace StickyNote.Views
             if (dialog.ShowDialog(this) != true) return;
             try
             {
-                var data = await Task.Run(() => app.Backups.Import(dialog.FileName));
+                var data = await app.ReadBackupAsync(dialog.FileName);
                 if (MessageBox.Show(this, Loc.Get("RestoreConfirm"), Loc.Get("AppTitle"), MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
                 IsEnabled = false;
                 await app.RestoreAsync(data);

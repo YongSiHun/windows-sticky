@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Threading;
 using StickyNote.Models;
+using StickyNote.Data;
 using StickyNote.Services;
 using StickyNote.Utilities;
 
@@ -266,13 +267,18 @@ namespace StickyNote.Tests
             using (var service = new NoteService(new Settings
             {
                 displayMode = "normal"
-            }, () => changes++, log))
+            }, () => changes++))
             {
+                new StickyNote.Views.NoteWindows(service, log);
                 var n = service.Create();
                 n.content = "searchable";
                 var copy = service.Create(n);
                 Equal(false, n.id == copy.id);
                 Equal(n.content, copy.content);
+                int activations = 0;
+                service.ShowRequested += (shown, activate) => { if (activate) activations++; };
+                service.ShowAll();
+                Equal(1, activations);
                 service.Hide(n);
                 Equal(false, n.isVisible);
                 service.Show(n);
@@ -287,8 +293,7 @@ namespace StickyNote.Tests
         private static void ReloadSubscriptions()
         {
             int changes = 0;
-            var log = new LogService(Path.Combine(root, "reload"));
-            using (var service = new NoteService(new Settings(), () => changes++, log))
+            using (var service = new NoteService(new Settings(), () => changes++))
             {
                 var original = new Note { isVisible = false };
                 var replacement = new Note { isVisible = false };
@@ -319,7 +324,7 @@ namespace StickyNote.Tests
         private static void NativeTransitions()
         {
             var log = new LogService(Path.Combine(root, "modes"));
-            using (var service = new NoteService(new Settings(), () => { }, log))
+            using (var service = new NoteService(new Settings(), () => { }))
             {
                 var note = new Note
                 {
@@ -549,7 +554,7 @@ namespace StickyNote.Tests
         private static void DetachedSnapshots()
         {
             int changes = 0;
-            using (var service = new NoteService(new Settings(), () => changes++, new LogService(Path.Combine(root, "snapshot"))))
+            using (var service = new NoteService(new Settings(), () => changes++))
             {
                 var note = new Note
                 {
@@ -590,8 +595,8 @@ namespace StickyNote.Tests
             {
                 Loc.Culture = System.Globalization.CultureInfo.GetCultureInfo("ko-KR");
                 Equal("새 메모", Loc.Get("NewNote"));
-                Equal("윈도우", Loc.Get("normal"));
-                Equal("바탕화면 고정", Loc.Get("desktop"));
+                Equal("일반 창", Loc.Get("normal"));
+                Equal("바탕화면에 고정", Loc.Get("desktop"));
                 Loc.Culture = System.Globalization.CultureInfo.GetCultureInfo("en-US");
                 Equal("New note", Loc.Get("NewNote"));
                 Loc.Culture = System.Globalization.CultureInfo.GetCultureInfo("fr-FR");
@@ -630,7 +635,7 @@ namespace StickyNote.Tests
             using (var service = new NoteService(new Settings
             {
                 displayMode = "normal"
-            }, () => { }, log))
+            }, () => { }))
             {
                 var note = new Note
                 {
@@ -730,7 +735,7 @@ namespace StickyNote.Tests
             using (var service = new NoteService(new Settings
             {
                 displayMode = "normal"
-            }, () => { }, new LogService(Path.Combine(root, "controls"))))
+            }, () => { }))
             {
                 var note = new Note
                 {
@@ -771,13 +776,22 @@ namespace StickyNote.Tests
                 Equal(VerticalAlignment.Top, editor.VerticalContentAlignment);
                 Equal(TextAlignment.Left, editor.TextAlignment);
                 editor.Text = "왼쪽 위에서 입력합니다.\n두 번째 줄입니다.";
+                window.BeginTitleEdit();
                 title.Text = "After";
+                editor.Focus();
                 var opacitySlider = (System.Windows.Controls.Slider)window.FindName("OpacityGauge");
                 Equal(.01, opacitySlider.TickFrequency);
                 Equal(.01, opacitySlider.SmallChange);
                 opacitySlider.Value = .57;
                 ((System.Windows.Controls.Slider)window.FindName("FontGauge")).Value = 24;
                 Pump(30);
+                window.BeginTitleEdit();
+                title.Text = "Cancelled";
+                title.RaiseEvent(new System.Windows.Input.KeyEventArgs(System.Windows.Input.Keyboard.PrimaryDevice,
+                    PresentationSource.FromVisual(window), 0, System.Windows.Input.Key.Escape)
+                {
+                    RoutedEvent = System.Windows.Input.Keyboard.KeyDownEvent
+                });
                 Equal("After", note.title);
                 Equal(.57, note.opacity);
                 Equal(24d, note.fontSize);
@@ -789,7 +803,7 @@ namespace StickyNote.Tests
                 Equal(false, headers.Contains(Loc.Get("Hide")));
                 Equal(true, headers.Contains(Loc.Get("FontFamily")));
                 Equal(Loc.Get("Opacity"), ((System.Windows.Documents.Run)window.FindName("OpacityLabel")).Text);
-                Equal(Loc.Get("FontSizeShort"), ((System.Windows.Documents.Run)window.FindName("FontLabel")).Text);
+                Equal(Loc.Get("FontSize"), ((System.Windows.Documents.Run)window.FindName("FontLabel")).Text);
                 Equal(Loc.Get("Delete"), ((System.Windows.Controls.Button)window.FindName("DeleteButton")).ToolTip);
                 Equal(false, window.ShowInTaskbar);
                 note.fontFamily = "Arial";
@@ -941,7 +955,7 @@ namespace StickyNote.Tests
                 backgroundColor = "#112233",
                 foregroundColor = "#FFFFFF",
                 fontFamily = "Arial"
-            }, () => { }, new LogService(Path.Combine(root, "settings-ui"))))
+            }, () => { }))
             {
                 typeof(App).GetProperty("Notes").GetSetMethod(true).Invoke(app, new object[]
                 {
@@ -986,7 +1000,7 @@ namespace StickyNote.Tests
                     Equal(UpdateService.Current.ToString(3), ((System.Windows.Controls.TextBlock)window.FindName("VersionValue")).Text);
                     Pump(30);
                     SavePreview(window, "settings-preview.png");
-                    ((System.Windows.Controls.ScrollViewer)window.Content).ScrollToBottom();
+                    ((System.Windows.Controls.ScrollViewer)window.FindName("SettingsScroll")).ScrollToBottom();
                     Pump(30);
                     SavePreview(window, "settings-bottom-preview.png");
                 }

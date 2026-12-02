@@ -19,11 +19,11 @@
 <data name="Duplicate" xml:space="preserve"><value>Duplicate</value></data>
 <data name="Background" xml:space="preserve"><value>Background color</value></data>
 <data name="Foreground" xml:space="preserve"><value>Text color</value></data>
-<data name="FontSize" xml:space="preserve"><value>Font size (8–72)</value></data>
+<data name="FontSize" xml:space="preserve"><value>Font size</value></data>
 <data name="Opacity" xml:space="preserve"><value>Opacity</value></data>
 <data name="Mode" xml:space="preserve"><value>Display mode</value></data>
 <data name="desktop" xml:space="preserve"><value>Pin to desktop</value></data>
-<data name="normal" xml:space="preserve"><value>Window</value></data>
+<data name="normal" xml:space="preserve"><value>Normal window</value></data>
 <data name="topmost" xml:space="preserve"><value>Always on top</value></data>
 <data name="Fallback" xml:space="preserve"><value>Desktop unavailable</value></data>
 <data name="Color0" xml:space="preserve"><value>Yellow</value></data>
@@ -36,36 +36,34 @@
 <data name="Custom" xml:space="preserve"><value>Custom</value></data>
 <data name="Invalid" xml:space="preserve"><value>Invalid input.</value></data>
 <data name="Save" xml:space="preserve"><value>Save</value></data>
-<data name="ShowAll" xml:space="preserve"><value>Show all</value></data>
+<data name="ShowAll" xml:space="preserve"><value>Show all notes</value></data>
 <data name="HideAll" xml:space="preserve"><value>Hide all</value></data>
 <data name="Startup" xml:space="preserve"><value>Start with Windows</value></data>
-<data name="DefaultsHint" xml:space="preserve"><value>Defaults apply to new notes.</value></data>
 <data name="Export" xml:space="preserve"><value>Export backup</value></data>
 <data name="Restore" xml:space="preserve"><value>Restore backup</value></data>
-<data name="Success" xml:space="preserve"><value>Completed.</value></data>
+<data name="Success" xml:space="preserve"><value>Backup saved.</value></data>
 <data name="RestoreConfirm" xml:space="preserve"><value>Replace notes and settings with this backup? Current data will be backed up first.</value></data>
 <data name="RestoreSuccess" xml:space="preserve"><value>Restored.</value></data>
 <data name="Exit" xml:space="preserve"><value>Exit</value></data>
 <data name="SaveError" xml:space="preserve"><value>Unable to save. Check disk space and permissions, and export a backup.</value></data>
-<data name="InstanceUnavailable" xml:space="preserve"><value>Unable to contact the running instance. Try again shortly.</value></data>
+<data name="InstanceUnavailable" xml:space="preserve"><value>Could not reach the open app. Try again in a moment.</value></data>
 <data name="RecoveryBlocked" xml:space="preserve"><value>Neither data nor a valid backup could be read. Autosave is blocked and originals preserved. Restore a valid backup in Settings.</value></data>
 <data name="Recovered" xml:space="preserve"><value>Recovered previous valid data. Corrupt originals were preserved.</value></data>
 <data name="StartupError" xml:space="preserve"><value>Unable to start. Check data folder permissions and logs.</value></data>
 <data name="OperationError" xml:space="preserve"><value>Unable to complete the operation. Check input, file permissions and disk space.</value></data>
-<data name="ExitSaveError" xml:space="preserve"><value>Saving failed. Exit without saving? Choose No to return.</value></data>
+<data name="ExitSaveError" xml:space="preserve"><value>Recent changes could not be saved. Exit without saving?</value></data>
 <data name="ChooseColor" xml:space="preserve"><value>Choose color</value></data>
 <data name="Cancel" xml:space="preserve"><value>Cancel</value></data>
 <data name="Red" xml:space="preserve"><value>Red (R)</value></data>
 <data name="Green" xml:space="preserve"><value>Green (G)</value></data>
 <data name="Blue" xml:space="preserve"><value>Blue (B)</value></data>
-<data name="Version" xml:space="preserve"><value>Version</value></data>
+<data name="Version" xml:space="preserve"><value>App version</value></data>
 <data name="CheckUpdates" xml:space="preserve"><value>Check for updates</value></data>
 <data name="CheckingUpdates" xml:space="preserve"><value>Checking for updates…</value></data>
 <data name="LatestVersion" xml:space="preserve"><value>You have the latest version.</value></data>
 <data name="UpdateAvailable" xml:space="preserve"><value>Version {0} is available.</value></data>
 <data name="UpdateFailed" xml:space="preserve"><value>Unable to check for updates. Check your connection.</value></data>
 <data name="OpenDownloads" xml:space="preserve"><value>Open downloads</value></data>
-<data name="FontSizeShort" xml:space="preserve"><value>Font size</value></data>
 <data name="FontFamily" xml:space="preserve"><value>Font</value></data>
 <data name="FontSample" xml:space="preserve"><value>Windows Stricky
 Sample note 123</value></data>
@@ -73,9 +71,11 @@ Sample note 123</value></data>
 <data name="Hue" xml:space="preserve"><value>Hue</value></data>
 <data name="ColorDragHint" xml:space="preserve"><value>Click or drag on the color palette to select.</value></data>
 <data name="EditTitleHint" xml:space="preserve"><value>Drag to move; double-click to edit title</value></data>
-<data name="StartupMissing" xml:space="preserve"><value>Startup is not registered. Check the option above and save to register it.</value></data>
+<data name="StartupMissing" xml:space="preserve"><value>Automatic startup is currently disabled.</value></data>
 <data name="ResetDefaults" xml:space="preserve"><value>Reset defaults</value></data>
-<data name="StartupRegistrationFailed" xml:space="preserve"><value>Unable to verify startup registration. Enable Start with Windows in settings and save, then check that Windows startup apps allow it.</value></data>
-<data name="StartupRegistered" xml:space="preserve"><value>Registered to start at sign-in. Keep it enabled in Windows startup apps.</value></data>
+<data name="StartupRegistrationFailed" xml:space="preserve"><value>Check the app’s startup registration in Windows startup settings.</value></data>
+<data name="StartupRegistered" xml:space="preserve"><value>Automatic startup is currently registered.</value></data>
 <data name="RestoreSize" xml:space="preserve"><value>Restore size</value></data>
+<data name="NoteDefaults" xml:space="preserve"><value>New note defaults</value></data>
+<data name="Backup" xml:space="preserve"><value>Backup and restore</value></data>
 </root>

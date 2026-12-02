@@ -7,6 +7,14 @@ namespace StickyNote.Models
     public class Observable : INotifyPropertyChanged
     {
         public event PropertyChangedEventHandler PropertyChanged;
+        // Note fields are values or immutable strings. Copies must not notify the live editor.
+        protected Observable DetachedCopy()
+        {
+            var copy = (Observable)MemberwiseClone();
+            copy.PropertyChanged = null;
+            return copy;
+        }
+
         // SET: notify only on change.
         protected bool Set<T>(ref T field, T value, [CallerMemberName] string name = null)
         {
@@ -229,26 +237,7 @@ namespace StickyNote.Models
         // COPY: detached data; no event subscribers.
         public Note Clone()
         {
-            return new Note
-            {
-                id = id,
-                title = title,
-                content = content,
-                backgroundColor = backgroundColor,
-                foregroundColor = foregroundColor,
-                fontSize = fontSize,
-                fontFamily = fontFamily,
-                opacity = opacity,
-                x = x,
-                y = y,
-                width = width,
-                height = height,
-                displayMode = displayMode,
-                isVisible = isVisible,
-                monitorDeviceName = monitorDeviceName,
-                createdAt = createdAt,
-                updatedAt = updatedAt
-            };
+            return (Note)DetachedCopy();
         }
     }
 
@@ -283,6 +272,12 @@ namespace StickyNote.Models
 
     public sealed class Settings
     {
+        // Settings contain only values and immutable strings in schema v1.
+        public Settings Clone()
+        {
+            return (Settings)MemberwiseClone();
+        }
+
         // Retained for compatibility; no longer used to overwrite saved display modes.
         public bool normalModeDefaultApplied { get; set; }
         private int _schemaVersion = 1;

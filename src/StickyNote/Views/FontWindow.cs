@@ -31,11 +31,6 @@ namespace StickyNote.Views
             {
                 Margin = new Thickness(18)
             };
-            panel.Children.Add(new TextBlock
-            {
-                Text = Loc.Get("FontFamily"),
-                Margin = new Thickness(0, 0, 0, 8)
-            });
             var fonts = Fonts.SystemFontFamilies.Select(font => font.Source).Concat(new[] { current }).Distinct().OrderBy(name => name).ToArray();
             FontChoice = new ComboBox
             {

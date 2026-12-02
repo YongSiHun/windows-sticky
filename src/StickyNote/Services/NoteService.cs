@@ -5,7 +5,6 @@ using System.ComponentModel;
 using System.Linq;
 using StickyNote.Models;
 using StickyNote.Utilities;
-using StickyNote.Views;
 
 namespace StickyNote.Services
 {
@@ -20,20 +19,19 @@ namespace StickyNote.Services
             }
         }
 
-        private readonly Dictionary<string, NoteWindow> windows = new Dictionary<string, NoteWindow>();
+        public event Action<Note, bool> ShowRequested;
+        public event Action<Note> CloseRequested;
         private readonly System.Windows.Threading.Dispatcher dispatcher = System.Windows.Threading.Dispatcher.CurrentDispatcher;
         private readonly Action changed;
-        private readonly LogService log;
         public Settings Settings { get; set; }
-        // Own the note collection, editor windows, and edit notifications.
-        public NoteService(Settings settings, Action changed, LogService log)
+        // Track note state on the dispatcher. The presentation layer owns its windows.
+        public NoteService(Settings settings, Action changed)
         {
             Settings = settings;
             this.changed = changed;
-            this.log = log;
         }
 
-        // LOAD: validate data before use.
+        // Imported documents have already passed storage validation.
         public void Load(IEnumerable<Note> notes)
         {
             ReleaseNoteResources();
@@ -44,7 +42,7 @@ namespace StickyNote.Services
             }
             foreach (var note in Notes.Where(n => n.isVisible))
             {
-                ShowWindow(note);
+                RequestWindow(note, false);
             }
         }
 
@@ -95,36 +93,23 @@ namespace StickyNote.Services
             note.PropertyChanged += Changed;
         }
 
-        // UI: reuse existing note window.
-        private void ShowWindow(Note note)
+        private void RequestWindow(Note note, bool activate)
         {
-            NoteWindow window;
-            if (windows.TryGetValue(note.id, out window))
-            {
-                window.Show();
-                return;
-            }
-            window = new NoteWindow(note, this, log);
-            windows.Add(note.id, window);
-            window.Show();
+            if (ShowRequested != null) ShowRequested(note, activate);
         }
 
         // UI: mark visible and open editor.
         public void Show(Note note)
         {
             note.isVisible = true;
-            ShowWindow(note);
-            windows[note.id].ActivateEditor();
+            RequestWindow(note, true);
         }
 
         // UI: release hidden editor resources.
         public void Hide(Note note)
         {
             note.isVisible = false;
-            NoteWindow window;
-            if (!windows.TryGetValue(note.id, out window)) return;
-            windows.Remove(note.id);
-            window.Destroy();
+            if (CloseRequested != null) CloseRequested(note);
         }
 
         // DEL: remove note after caller confirmation.
@@ -136,12 +121,14 @@ namespace StickyNote.Services
             changed();
         }
 
-        // UI: show each note.
+        // Restore all editors, transferring keyboard focus only once.
         public void ShowAll()
         {
-            foreach (var note in Notes)
+            for (int index = 0; index < Notes.Count; index++)
             {
-                Show(note);
+                var note = Notes[index];
+                note.isVisible = true;
+                RequestWindow(note, index == Notes.Count - 1);
             }
         }
 
@@ -164,17 +151,8 @@ namespace StickyNote.Services
                 {
                     notes = Notes.Select(n => n.Clone()).ToList()
                 },
-                settings = Json.Copy(Settings)
+                settings = Settings.Clone()
             };
-        }
-
-        // DPI: reposition live note windows.
-        public void RepositionAll()
-        {
-            foreach (var window in windows.Values)
-            {
-                window.Reposition();
-            }
         }
 
         // FREE: release owned resources.
@@ -186,14 +164,10 @@ namespace StickyNote.Services
         // Release live windows and subscriptions before a reload or final disposal.
         private void ReleaseNoteResources()
         {
-            foreach (var window in windows.Values.ToArray())
-            {
-                window.Destroy();
-            }
-            windows.Clear();
             foreach (var note in Notes)
             {
                 note.PropertyChanged -= Changed;
+                if (CloseRequested != null) CloseRequested(note);
             }
         }
     }

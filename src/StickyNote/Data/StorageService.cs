@@ -3,9 +3,10 @@ using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using StickyNote.Models;
+using StickyNote.Services;
 using StickyNote.Utilities;
 
-namespace StickyNote.Services
+namespace StickyNote.Data
 {
     public sealed class StorageService : IDisposable
     {

@@ -210,12 +210,18 @@ namespace StickyNote.Views
         {
             h = (h % 360 + 360) % 360;
             double c = v * s, x = c * (1 - Math.Abs(h / 60 % 2 - 1)), m = v - c;
-            var sectors = new[]
+            byte high = (byte)Math.Round((c + m) * 255);
+            byte middle = (byte)Math.Round((x + m) * 255);
+            byte low = (byte)Math.Round(m * 255);
+            switch ((int)(h / 60))
             {
-                new[] { c, x, 0d }, new[] { x, c, 0d }, new[] { 0d, c, x }, new[] { 0d, x, c }, new[] { x, 0d, c }, new[] { c, 0d, x }
-            };
-            var rgb = sectors[(int)(h / 60)];
-            return Color.FromRgb((byte)Math.Round((rgb[0] + m) * 255), (byte)Math.Round((rgb[1] + m) * 255), (byte)Math.Round((rgb[2] + m) * 255));
+                case 0: return Color.FromRgb(high, middle, low);
+                case 1: return Color.FromRgb(middle, high, low);
+                case 2: return Color.FromRgb(low, high, middle);
+                case 3: return Color.FromRgb(low, middle, high);
+                case 4: return Color.FromRgb(middle, low, high);
+                default: return Color.FromRgb(high, low, middle);
+            }
         }
 
         // Preserve brightness and saturation when moving between RGB and HSV controls.
@@ -327,7 +333,7 @@ namespace StickyNote.Views
             SelectedColor = string.Format("#{0:X2}{1:X2}{2:X2}", color.R, color.G, color.B);
             preview.Background = new SolidColorBrush(color);
             value.Text = string.Format("{0}   RGB({1}, {2}, {3})", SelectedColor, color.R, color.G, color.B);
-            value.Foreground = new SolidColorBrush(color.R * 299 + color.G * 587 + color.B * 114 > 150000 ? Colors.Black : Colors.White);
+            value.Foreground = color.R * 299 + color.G * 587 + color.B * 114 > 150000 ? Brushes.Black : Brushes.White;
         }
 
         // UI: cancel leaves the caller's color unchanged.

@@ -4,7 +4,7 @@ using System.Linq;
 using StickyNote.Models;
 using StickyNote.Utilities;
 
-namespace StickyNote.Services
+namespace StickyNote.Data
 {
     public sealed class BackupService
     {
