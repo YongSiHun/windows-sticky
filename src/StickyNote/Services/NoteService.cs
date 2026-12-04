@@ -54,11 +54,17 @@ namespace StickyNote.Services
         }
 
         // NOTE: new identity and defaults or duplicate.
-        public Note Create(Note original = null)
+        public Note Create(Note original = null, bool firstRun = false)
         {
             var note = original != null ? original.Clone() : CreateDefaultNote();
             note.id = Guid.NewGuid().ToString();
             note.createdAt = note.updatedAt = DateTime.UtcNow.ToString("o");
+            if (firstRun)
+            {
+                var area = System.Windows.SystemParameters.WorkArea;
+                note.x = Math.Max(area.Left, area.Right - note.width - 16);
+                note.y = area.Top + 16;
+            }
             if (original != null)
             {
                 note.x += 24;

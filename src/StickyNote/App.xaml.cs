@@ -37,10 +37,11 @@ namespace StickyNote
             try
             {
                 InitializeStorage(e);
-                if (!StartInstance()) return;
+                bool login = e.Args.Contains("--startup");
+                if (!StartInstance(login)) return;
                 InitializeNotes();
                 InitializeShell();
-                ShowInitialWindows();
+                ShowInitialWindows(login);
                 SubscribeEvents();
                 ShowRecoveryStatus();
             }
@@ -87,11 +88,11 @@ namespace StickyNote
         }
 
         // IPC: activate existing instance.
-        private bool StartInstance()
+        private bool StartInstance(bool login)
         {
             instance = new SingleInstanceService();
             if (instance.IsFirst) return true;
-            if (!instance.Signal()) MessageBox.Show(Loc.Get("InstanceUnavailable"), Loc.Get("AppTitle"));
+            if (!login && !instance.Signal()) MessageBox.Show(Loc.Get("InstanceUnavailable"), Loc.Get("AppTitle"));
             instance.Dispose();
             instance = null;
             Shutdown();
@@ -188,10 +189,17 @@ namespace StickyNote
         }
 
         // UI: retain a usable entry point without tray.
-        private void ShowInitialWindows()
+        private void ShowInitialWindows(bool login)
         {
-            if (!storage.RecoveryBlocked) OpenNotes();
+            OpenInitialNotes(login);
             if (tray == null || storage.RecoveryBlocked) ShowSettings();
+        }
+
+        internal void OpenInitialNotes(bool login)
+        {
+            if (storage.RecoveryBlocked) return;
+            if (storage.IsFirstRun && Notes.Notes.Count == 0) Notes.Create(firstRun: true);
+            else if (!login || Notes.Notes.Count > 0) OpenNotes();
         }
 
         // EVT: dispatcher activation and display/session changes.

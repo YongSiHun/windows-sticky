@@ -149,7 +149,7 @@ begin
   if FinishOptions.Checked[0] then
   begin
     if not RegWriteStringValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run',
-      'StickyNote', '"' + ExpandConstant('{app}\StickyNote.exe') + '"') then
+      'StickyNote', '"' + ExpandConstant('{app}\StickyNote.exe') + '" --startup') then
       RaiseException('Unable to register startup.');
   end
   else

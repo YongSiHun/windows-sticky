@@ -33,7 +33,7 @@ namespace StickyNote.Services
         {
             get
             {
-                return "\"" + System.Reflection.Assembly.GetExecutingAssembly().Location + "\"";
+                return "\"" + System.Reflection.Assembly.GetExecutingAssembly().Location + "\" --startup";
             }
         }
 

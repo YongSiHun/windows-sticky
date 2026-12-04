@@ -1013,7 +1013,17 @@ namespace StickyNote.Tests
                     storage.Load();
                     typeof(App).GetField("storage", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).SetValue(app, storage);
                     Equal(0, service.Notes.Count);
-                    app.OpenNotes();
+                    app.OpenInitialNotes(true);
+                    Equal(1, service.Notes.Count);
+                    var area = System.Windows.SystemParameters.WorkArea;
+                    Equal(Math.Max(area.Left, area.Right - service.Notes[0].width - 16), service.Notes[0].x);
+                    Equal(area.Top + 16, service.Notes[0].y);
+                    service.Delete(service.Notes[0]);
+                    storage.SaveAsync(service.Snapshot(), 1).GetAwaiter().GetResult();
+                    service.Load(storage.Load().notes.notes);
+                    app.OpenInitialNotes(true);
+                    Equal(0, service.Notes.Count);
+                    app.OpenInitialNotes(false);
                     Equal(1, service.Notes.Count);
                     var first = service.Notes[0];
                     service.Hide(first);

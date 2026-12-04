@@ -15,6 +15,7 @@ namespace StickyNote.Data
         private readonly SemaphoreSlim gate = new SemaphoreSlim(1, 1);
         private long savedRevision = -1;
         public bool RecoveryBlocked { get; private set; }
+        public bool IsFirstRun { get; private set; }
         public bool Recovered { get; private set; }
         // Prepare the data directory without reading or replacing existing documents.
         public StorageService(string root, LogService log)
@@ -71,6 +72,8 @@ namespace StickyNote.Data
         public BackupDocument Load()
         {
             ReplayPendingRestore();
+            IsFirstRun = !File.Exists(Path.Combine(Root, "notes.json")) && !File.Exists(Path.Combine(Root, "notes.json.bak"))
+                && !File.Exists(Path.Combine(Root, "settings.json")) && !File.Exists(Path.Combine(Root, "settings.json.bak"));
             return new BackupDocument
             {
                 notes = Load("notes.json", () => new NoteDocument(), Validation.Notes),
