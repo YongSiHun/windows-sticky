@@ -7,17 +7,11 @@ namespace StickyNote.Utilities
     {
         private static readonly ResourceManager Resources = new ResourceManager("StickyNote.Resources.Strings", typeof(Loc).Assembly);
         private static readonly ResourceManager English = new ResourceManager("StickyNote.Resources.English", typeof(Loc).Assembly);
-        private static CultureInfo _culture = CultureInfo.CurrentUICulture;
+        private static CultureInfo culture = CultureInfo.CurrentUICulture;
         public static CultureInfo Culture
         {
-            get
-            {
-                return _culture;
-            }
-            set
-            {
-                _culture = value;
-            }
+            get { return culture; }
+            set { culture = value ?? CultureInfo.CurrentUICulture; }
         }
 
         // I18N: lookup with key fallback.

@@ -6,11 +6,18 @@ namespace StickyNote.Utilities
 {
     internal static class AtomicFile
     {
+        private static readonly Encoding Utf8 = new UTF8Encoding(false);
+
         // UTF8: shared durable text writer.
         internal static void Write(string path, string text, string previousPath = null)
         {
-            var bytes = new UTF8Encoding(false).GetBytes(text);
-            Commit(path, stream => stream.Write(bytes, 0, bytes.Length), previousPath);
+            Commit(path, stream =>
+            {
+                using (var writer = new StreamWriter(stream, Utf8, 16384, true))
+                {
+                    writer.Write(text);
+                }
+            }, previousPath);
         }
 
         // ARCH: retain exact bytes, including invalid UTF-8.
@@ -30,12 +37,12 @@ namespace StickyNote.Utilities
             var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
             try
             {
-                using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None, 4096, FileOptions.WriteThrough))
+                using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                 {
                     write(stream);
                     stream.Flush(true);
                 }
-                if (File.Exists(path)) File.Replace(temporary, path, previousPath ?? path + ".bak", true);
+                if (File.Exists(path)) File.Replace(temporary, path, previousPath ?? path + ".bak");
                 else File.Move(temporary, path);
             }
             finally

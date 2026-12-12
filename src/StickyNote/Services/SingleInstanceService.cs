@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.IO.Pipes;
 using System.Security.AccessControl;
 using System.Security.Principal;
@@ -9,13 +10,15 @@ namespace StickyNote.Services
 {
     public sealed class SingleInstanceService : IDisposable
     {
+        private const int HandshakeTimeout = 800;
+        private const byte ActivateCommand = 1, ExitCommand = 2, Acknowledged = 1;
         private readonly Mutex mutex;
         private readonly string name;
         private readonly object sync = new object();
         private NamedPipeServerStream server;
         private bool disposed;
         public bool IsFirst { get; private set; }
-        // Use the current user and session scope for normal application launches.
+        // IPC: scope the instance to the current user and session.
         public SingleInstanceService()
         : this(null)
         {
@@ -24,7 +27,7 @@ namespace StickyNote.Services
         // QA: isolate test mutexes and pipes from the running application.
         internal SingleInstanceService(string scope)
         {
-            var sid = WindowsIdentity.GetCurrent().User;
+            var sid = CurrentUserSid();
             name = "StickyNote-" + sid.Value + "-" + System.Diagnostics.Process.GetCurrentProcess().SessionId;
             if (scope != null) name += "-" + scope;
             var security = new MutexSecurity();
@@ -32,6 +35,15 @@ namespace StickyNote.Services
             bool created;
             mutex = new Mutex(true, @"Local\" + name, out created, security);
             IsFirst = created;
+        }
+
+        // ACL: read the current identity without retaining its token.
+        private static SecurityIdentifier CurrentUserSid()
+        {
+            using (var identity = WindowsIdentity.GetCurrent())
+            {
+                return identity.User;
+            }
         }
 
         // IPC: bounded activation retries.
@@ -51,20 +63,20 @@ namespace StickyNote.Services
             try
             {
                 uint process;
-                if (!SendSignal(2, out process)) return false;
+                if (!SendSignal(ExitCommand, out process)) return false;
                 return WaitForExit(process);
             }
             catch (TimeoutException)
             {
                 return false;
             }
-            catch (System.IO.IOException)
+            catch (IOException)
             {
                 return false;
             }
         }
 
-        // Wait for the acknowledged process to release its executable during uninstall.
+        // EXIT: wait for the acknowledged process to release the executable.
         private static bool WaitForExit(uint process)
         {
             try
@@ -78,7 +90,6 @@ namespace StickyNote.Services
             {
                 return true;
             }
-            // Already exited after the acknowledgment.
         }
 
         // IPC: treat transient transport failures as retryable.
@@ -87,43 +98,37 @@ namespace StickyNote.Services
             uint process;
             try
             {
-                return SendSignal(1, out process);
+                return SendSignal(ActivateCommand, out process);
             }
             catch (TimeoutException)
             {
                 return false;
             }
-            catch (System.IO.IOException)
+            catch (IOException)
             {
                 return false;
             }
         }
 
-        // Send one command and keep the connection until the server acknowledges it.
+        // IPC: send one command and wait for acknowledgment.
         private bool SendSignal(byte command, out uint process)
         {
             using (var client = new NamedPipeClientStream(".", name, PipeDirection.InOut, PipeOptions.Asynchronous))
             {
-                client.Connect(800);
+                client.Connect(HandshakeTimeout);
                 if (!StickyNote.Interop.NativeMethods.GetNamedPipeServerProcessId(client.SafePipeHandle, out process)) return false;
-                StickyNote.Interop.NativeMethods.AllowSetForegroundWindow(process);
+                if (command == ActivateCommand) StickyNote.Interop.NativeMethods.AllowSetForegroundWindow(process);
                 client.WriteByte(command);
-                return ReadSignal(client);
+                return ReadCommand(client) == Acknowledged;
             }
         }
 
-        // IPC: both sides use a bounded handshake; an idle client cannot hold the listener.
-        private static bool ReadSignal(System.IO.Stream stream)
-        {
-            return ReadCommand(stream) == 1;
-        }
-
-        // Bound reads so a stalled peer cannot hold the listener indefinitely.
-        private static int ReadCommand(System.IO.Stream stream)
+        // IPC: bound reads so a stalled connection cannot hold the listener.
+        private static int ReadCommand(Stream stream)
         {
             var reply = new byte[1];
             var read = stream.ReadAsync(reply, 0, reply.Length);
-            if (Task.WhenAny(read, Task.Delay(800)).GetAwaiter().GetResult() != read)
+            if (Task.WhenAny(read, Task.Delay(HandshakeTimeout)).GetAwaiter().GetResult() != read)
             {
                 read.ContinueWith(task => task.Exception.Handle(error => true),
                 TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously);
@@ -158,7 +163,9 @@ namespace StickyNote.Services
         {
             var security = new PipeSecurity();
             security.SetAccessRuleProtection(true, false);
-            security.AddAccessRule(new PipeAccessRule(WindowsIdentity.GetCurrent().User, PipeAccessRights.FullControl, AccessControlType.Allow));
+            security.AddAccessRule(new PipeAccessRule(new SecurityIdentifier(WellKnownSidType.NetworkSid, null),
+                PipeAccessRights.FullControl, AccessControlType.Deny));
+            security.AddAccessRule(new PipeAccessRule(CurrentUserSid(), PipeAccessRights.FullControl, AccessControlType.Allow));
             return new NamedPipeServerStream(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous, 0, 0, security);
         }
 
@@ -176,7 +183,7 @@ namespace StickyNote.Services
                 current.WaitForConnection();
                 DispatchCommand(current, activate, exit);
             }
-            catch (System.IO.IOException)
+            catch (IOException)
             {
                 /* A timed-out client must not stop the listener. */
             }
@@ -191,20 +198,20 @@ namespace StickyNote.Services
             return true;
         }
 
-        // Acknowledge activation after showing notes, and exit before pipe disposal.
-        private static void DispatchCommand(System.IO.Stream current, Action activate, Action exit)
+        // IPC: acknowledge each command at its safe handoff point.
+        private static void DispatchCommand(Stream current, Action activate, Action exit)
         {
             var command = ReadCommand(current);
-            if (command == 2 && exit != null)
+            if (command == ExitCommand && exit != null)
             {
                 // Acknowledge before shutdown can dispose the pipe.
-                current.WriteByte(1);
+                current.WriteByte(Acknowledged);
                 exit();
                 return;
             }
-            if (command != 1) return;
+            if (command != ActivateCommand) return;
             activate();
-            current.WriteByte(1);
+            current.WriteByte(Acknowledged);
         }
 
         // ERR: ignore expected shutdown interruption.
@@ -224,6 +231,7 @@ namespace StickyNote.Services
         {
             lock (sync)
             {
+                if (disposed) return;
                 disposed = true;
                 if (server != null) server.Dispose();
             }

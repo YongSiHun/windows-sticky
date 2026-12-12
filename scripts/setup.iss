@@ -53,16 +53,20 @@ english.RuntimeRestart=Restart Windows, then run this setup again.
 korean.RuntimeRestart=Windows를 다시 시작한 뒤 이 설치 파일을 다시 실행해 주세요.
 english.RuntimeFailed=.NET Framework installation failed (code %d). Windows 7 requires SP1 and servicing/SHA-2 updates.
 korean.RuntimeFailed=.NET Framework 설치에 실패했습니다 (오류 %d). Windows 7은 SP1 및 서비스/SHA-2 업데이트가 필요합니다.
-english.RuntimeMissing=.NET Framework 4.8 was not found. Restart Windows and retry setup.
-korean.RuntimeMissing=.NET Framework 4.8을 확인할 수 없습니다. Windows를 다시 시작한 뒤 설치를 다시 실행해 주세요.
+english.RuntimeMissing=Setup couldn’t find .NET Framework 4.8. Restart Windows and run setup again.
+korean.RuntimeMissing=.NET Framework 4.8을 확인하지 못했습니다. Windows를 다시 시작한 뒤 설치를 다시 실행해 주세요.
 english.RuntimeLaunchFailed=Unable to start the bundled .NET Framework 4.8 installer.
 korean.RuntimeLaunchFailed=포함된 .NET Framework 4.8 설치 파일을 실행하지 못했습니다.
-english.UninstallCloseFailed=Windows Stricky could not be closed. Save your notes and close the app, then retry uninstalling.
-korean.UninstallCloseFailed=Windows Stricky를 종료하지 못했습니다. 메모를 저장하고 프로그램을 종료한 뒤 제거를 다시 실행해 주세요.
-english.InstallCloseFailed=Windows Stricky could not be closed. Save your notes and close the app, then retry setup.
-korean.InstallCloseFailed=Windows Stricky를 종료하지 못했습니다. 메모를 저장하고 프로그램을 종료한 뒤 설치를 다시 실행해 주세요.
-english.InstallLaunchFailed=Installation completed, but Windows Stricky could not be started. Start it from the desktop shortcut.
-korean.InstallLaunchFailed=설치는 완료했지만 Windows Stricky를 실행하지 못했습니다. 바탕 화면 바로가기로 실행해 주세요.
+english.UninstallCloseFailed=Setup couldn’t close Windows Stricky. Check that your notes are saved, quit the app, and run the uninstaller again.
+korean.UninstallCloseFailed=Windows Stricky를 종료하지 못했습니다. 메모가 저장되었는지 확인하고 앱을 종료한 뒤 제거를 다시 실행해 주세요.
+english.InstallCloseFailed=Setup couldn’t close Windows Stricky. Check that your notes are saved, quit the app, and run setup again.
+korean.InstallCloseFailed=Windows Stricky를 종료하지 못했습니다. 메모가 저장되었는지 확인하고 앱을 종료한 뒤 설치를 다시 실행해 주세요.
+english.InstallLaunchFailed=Windows Stricky is installed. Open it from the desktop shortcut.
+korean.InstallLaunchFailed=설치를 완료했습니다. 바탕화면 바로가기로 Windows Stricky를 열어 주세요.
+english.StartupPreferenceFailed=Setup couldn’t save your Windows startup preference.
+korean.StartupPreferenceFailed=Windows 자동 실행 설정을 저장하지 못했습니다.
+english.StartupRegisterFailed=Setup couldn’t register Windows Stricky to start with Windows.
+korean.StartupRegisterFailed=Windows Stricky의 자동 실행을 등록하지 못했습니다.
 
 [Files]
 Source: "{#Repository}\src\StickyNote\bin\{#Platform}\Release\StickyNote.exe"; DestDir: "{app}"; Flags: ignoreversion
@@ -90,7 +94,7 @@ var
   FinishOptions: TNewCheckListBox;
   FinishOptionsPositioned: Boolean;
 
-// Close only after uninstall confirmation, before deleting installed files.
+// EXIT: save and close the app before removing installed files.
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   Code: Integer;
@@ -106,6 +110,7 @@ begin
   Abort;
 end;
 
+// UI: initialize the optional startup checkbox.
 procedure InitializeWizard;
 begin
   // Keep startup optional; every successful install launches the updated application.
@@ -121,6 +126,7 @@ begin
   FinishOptions.Visible := False;
 end;
 
+// UI: place the startup checkbox on the completion page.
 procedure CurPageChanged(CurPageID: Integer);
 begin
   if CurPageID <> wpFinished then Exit;
@@ -145,17 +151,18 @@ begin
   Enabled := 0;
   if FinishOptions.Checked[0] then Enabled := 1;
   if not RegWriteDWordValue(HKCU32, 'Software\StickyNote', 'InstallStartupEnabled', Enabled) then
-    RaiseException('Unable to save startup preference.');
+    RaiseException(CustomMessage('StartupPreferenceFailed'));
   if FinishOptions.Checked[0] then
   begin
     if not RegWriteStringValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run',
       'StickyNote', '"' + ExpandConstant('{app}\StickyNote.exe') + '" --startup') then
-      RaiseException('Unable to register startup.');
+      RaiseException(CustomMessage('StartupRegisterFailed'));
   end
   else
     RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'StickyNote');
 end;
 
+// SETUP: apply the startup choice and launch the installed app.
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   Code: Integer;
@@ -171,6 +178,7 @@ begin
   end;
 end;
 
+// CFG: record the confirmed choice on the final page.
 function NextButtonClick(CurPageID: Integer): Boolean;
 begin
   Result := True;
@@ -224,7 +232,7 @@ begin
   Result := RuntimeResult(Code, NeedsRestart);
 end;
 
-// Wait for the current user's app to save and release its executable before replacement.
+// EXIT: let the running app save before setup replaces its executable.
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   Code: Integer;

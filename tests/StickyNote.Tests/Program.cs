@@ -24,11 +24,13 @@ namespace StickyNote.Tests
         {
             if (args.Length == 2 && args[0] == "--signal-instance") return SignalInstance(args[1]);
             if (args.Length == 2 && args[0] == "--exit-server") return ExitServer(args[1]);
+            SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(Dispatcher.CurrentDispatcher));
             root = Path.Combine(Environment.CurrentDirectory, "TestResults", Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(root);
             Run("UTF-8 JSON round trip and UTC", JsonRoundTrip);
             Run("schema migration boundary rejects unknown and missing versions", SchemaBoundary);
             Run("invalid settings and note fields rejected", InvalidFields);
+            Run("bounded backup reads support Unicode BOMs and reject invalid data", BoundedBackupReads);
             Run("atomic save retains previous-good data", AtomicSave);
             Run("failed replace leaves original intact", FailedReplace);
             Run("corruption recovers backup and archives original", CorruptionRecovery);
@@ -38,6 +40,8 @@ namespace StickyNote.Tests
             Run("interrupted restore journal replay", JournalReplay);
             Run("offscreen and negative monitor geometry", MonitorGeometry);
             Run("debounce coalesces edits and flush uses latest", Debounce);
+            Run("an in-flight autosave coalesces notes without replacing settings", AutosaveInFlight);
+            Run("a failed settings write leaves the active defaults intact", FailedSettingsWrite);
             Run("note create edit duplicate hide show and delete", NoteOperations);
             Run("reloading notes releases old edit subscriptions", ReloadSubscriptions);
             Run("localized resources embedded", Localization);
@@ -57,6 +61,7 @@ namespace StickyNote.Tests
             Run("font selection persists and old documents retain defaults", FontControls);
             Run("version checks reject malformed responses", VersionChecks);
             Run("settings expose color buttons sliders and version without language picker", SettingsControls);
+            Run("launch behavior opens existing notes and handles a deliberately empty collection", LaunchBehavior);
             Console.WriteLine("Passed: " + passed + ", Failed: " + failures);
             return failures == 0 ? 0 : 1;
         }
@@ -74,8 +79,11 @@ namespace StickyNote.Tests
         private static void SchemaBoundary()
         {
             Throws(() => Json.Read<NoteDocument>("{\"schemaVersion\":2,\"notes\":[]}"));
+            Throws(() => Json.Read<NoteDocument>("{\"schemaVersion\":2147483648,\"notes\":[]}"));
             Throws(() => Json.Read<NoteDocument>("{\"notes\":[]}"));
             Throws(() => Json.Read<NoteDocument>("{\"schemaVersion\":1,\"notes\":[{}]}"));
+            var serialized = Json.Write(new Settings());
+            Throws(() => Json.Read<Settings>(serialized.Replace("\"startWithWindows\":true", "\"startWithWindows\":\"true\"")));
             Validation.Notes(Json.Read<NoteDocument>("{\"schemaVersion\":1,\"notes\":[]}"));
         }
 
@@ -95,11 +103,47 @@ namespace StickyNote.Tests
                 displayMode = "invalid"
             }));
             var data = Data("x");
-            data.notes.notes.Add(data.notes.notes[0].Clone());
+            var duplicate = data.notes.notes[0].Clone();
+            duplicate.id = Guid.Parse(duplicate.id).ToString("B");
+            data.notes.notes.Add(duplicate);
             Throws(() => Validation.Notes(data.notes));
             data = Data("x");
             data.notes.notes[0].width = -1;
             Throws(() => Validation.Notes(data.notes));
+        }
+
+        // QA: bound bytes before decoding a backup and demand valid UTF-8.
+        private static void BoundedBackupReads()
+        {
+            using (var storage = Store("backup-bounds"))
+            {
+                var backups = new BackupService(storage);
+                var path = Path.Combine(storage.Root, "import.json");
+                File.WriteAllText(path, Json.Write(Data("한글")), new System.Text.UTF8Encoding(true));
+                Equal("한글", backups.Import(path).notes.notes[0].content);
+                File.WriteAllText(path, Json.Write(Data("한글")), System.Text.Encoding.Unicode);
+                Equal("한글", backups.Import(path).notes.notes[0].content);
+
+                var text = Json.Write(Data("marker"));
+                var bytes = System.Text.Encoding.UTF8.GetBytes(text);
+                var offset = System.Text.Encoding.UTF8.GetByteCount(text.Substring(0, text.IndexOf("marker", StringComparison.Ordinal)));
+                bytes[offset] = 0xff;
+                File.WriteAllBytes(path, bytes);
+                Throws(() => backups.Import(path));
+
+                using (var file = File.OpenWrite(path))
+                {
+                    file.SetLength(97 * 1024 * 1024L);
+                }
+                try
+                {
+                    Throws(() => backups.Import(path));
+                }
+                finally
+                {
+                    File.Delete(path);
+                }
+            }
         }
 
         // QA: atomic save retains previous-good data.
@@ -194,6 +238,7 @@ namespace StickyNote.Tests
                 Throws(() => backups.Import(path));
                 Equal("after", s.Load().notes.notes[0].content);
                 Throws(() => backups.Export(Path.Combine(s.Root, "notes.json"), old));
+                Throws(() => backups.Export(Path.Combine(s.Root, "notes.json.before-restore-example"), old));
                 var fixedTime = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
                 backups = new BackupService(s, () => fixedTime);
                 backups.AutomaticBackup(old);
@@ -210,8 +255,11 @@ namespace StickyNote.Tests
             using (var s = Store("journal"))
             {
                 s.SaveAsync(Data("old"), 1).Wait();
-                AtomicFile.Write(Path.Combine(s.Root, "restore.pending.json"), Json.Write(Data("replayed")));
+                var restored = Data("replayed");
+                AtomicFile.Write(Path.Combine(s.Root, "notes.json"), Json.Write(restored.notes));
+                AtomicFile.Write(Path.Combine(s.Root, "restore.pending.json"), Json.Write(restored));
                 Equal("replayed", s.Load().notes.notes[0].content);
+                Equal("old", Json.ReadFile<NoteDocument>(Path.Combine(s.Root, "notes.json.bak")).notes[0].content);
                 Equal(false, File.Exists(Path.Combine(s.Root, "restore.pending.json")));
             }
         }
@@ -238,7 +286,7 @@ namespace StickyNote.Tests
                 using (var autosave = new AutosaveService(s, () =>
                 {
                     snapshots++;
-                    return Json.Copy(data);
+                    return new NoteDocument { notes = data.notes.notes.Select(note => note.Clone()).ToList() };
                 }, e => failure = e, 80))
                 {
                     for (int i = 0; i < 20; i++)
@@ -259,6 +307,52 @@ namespace StickyNote.Tests
             }
         }
 
+        // QA: reuse the pending autosave and avoid touching the settings files.
+        private static void AutosaveInFlight()
+        {
+            using (var storage = Store("autosave-in-flight"))
+            {
+                var initial = Data("initial");
+                initial.settings.fontSize = 22;
+                storage.SaveAsync(initial, 0).Wait();
+                using (var service = new NoteService(initial.settings, () => { }))
+                using (var autosave = new AutosaveService(storage, service.SnapshotNotes, error => { throw error; }))
+                {
+                    service.Load(initial.notes.notes);
+                    service.Notes[0].content = "first";
+                    autosave.Request();
+                    var first = autosave.FlushAsync();
+                    service.Notes[0].content = "latest";
+                    autosave.Request();
+                    Equal(first, autosave.FlushAsync());
+                    Await(first);
+                    var loaded = storage.Load();
+                    Equal("latest", loaded.notes.notes.Single().content);
+                    Equal(22d, loaded.settings.fontSize);
+                    Equal(false, File.Exists(Path.Combine(storage.Root, "settings.json.bak")));
+                }
+            }
+        }
+
+        // QA: publish new defaults only after their durable replacement succeeds.
+        private static void FailedSettingsWrite()
+        {
+            using (var storage = Store("settings-write-failure"))
+            {
+                storage.SaveAsync(Data("existing"), 1).Wait();
+                var log = new LogService(storage.Root);
+                using (var session = new NoteApplicationService(storage, log, error => { throw error; }))
+                using (var locked = new FileStream(Path.Combine(storage.Root, "settings.json"), FileMode.Open, FileAccess.Read, FileShare.Read))
+                {
+                    var draft = session.Notes.Settings.Clone();
+                    draft.fontSize = 25;
+                    Throws(() => Await(session.SaveSettingsAsync(draft)));
+                    Equal(14d, session.Notes.Settings.fontSize);
+                    Equal(14d, Json.ReadFile<Settings>(Path.Combine(storage.Root, "settings.json")).fontSize);
+                }
+            }
+        }
+
         // QA: note create edit duplicate hide show and delete.
         private static void NoteOperations()
         {
@@ -268,8 +362,8 @@ namespace StickyNote.Tests
             {
                 displayMode = "normal"
             }, () => changes++))
+            using (var windows = new StickyNote.Views.NoteWindows(service, log, () => { }))
             {
-                new StickyNote.Views.NoteWindows(service, log);
                 var n = service.Create();
                 n.content = "searchable";
                 var copy = service.Create(n);
@@ -289,7 +383,7 @@ namespace StickyNote.Tests
             }
         }
 
-        // Reloading must detach old notes and subscribe to replacements exactly once.
+        // QA: detach old notes and subscribe to replacements once.
         private static void ReloadSubscriptions()
         {
             int changes = 0;
@@ -469,7 +563,7 @@ namespace StickyNote.Tests
             }
         }
 
-        // Simulate a final save in an isolated process before releasing the instance.
+        // QA: simulate a final save before the isolated process exits.
         private static int ExitServer(string scope)
         {
             using (var instance = new SingleInstanceService(scope))
@@ -485,7 +579,7 @@ namespace StickyNote.Tests
             return 0;
         }
 
-        // Verify uninstall waits for the isolated application's graceful shutdown.
+        // QA: check that uninstall waits for graceful shutdown.
         private static void UninstallExit()
         {
             var scope = Guid.NewGuid().ToString("N");
@@ -535,17 +629,18 @@ namespace StickyNote.Tests
         {
             using (var storage = Store("binary-corruption"))
             {
+                storage.SaveAsync(Data("previous good"), 0).Wait();
+                storage.SaveAsync(Data("current good"), 1).Wait();
                 var path = Path.Combine(storage.Root, "notes.json");
                 var corrupt = new byte[]
                 {
                     0xff, 0xfe, 0x00, 0xd8, 0x81
                 };
                 File.WriteAllBytes(path, corrupt);
-                storage.Load();
-                Equal(true, storage.RecoveryBlocked);
-                storage.RestoreAsync(Data("restored"), Data("current"), 1).Wait();
+                storage.RestoreAsync(Data("restored"), Data("current"), 2).Wait();
                 var archived = Directory.GetFiles(storage.Root, "notes.json.before-restore-*").Single();
                 Equal(true, corrupt.SequenceEqual(File.ReadAllBytes(archived)));
+                Equal("previous good", Json.ReadFile<NoteDocument>(path + ".bak").notes[0].content);
                 Equal("restored", storage.Load().notes.notes[0].content);
             }
         }
@@ -584,11 +679,11 @@ namespace StickyNote.Tests
                 startWithWindows = false
             }));
             Equal(false, optedOut.startWithWindows);
-            App.ApplyInstallationStartup(optedOut, true);
+            NoteApplicationService.ApplyInstallationStartup(optedOut, true);
             Equal(true, Json.Read<Settings>(Json.Write(optedOut)).startWithWindows);
-            App.ApplyInstallationStartup(optedOut, false);
+            NoteApplicationService.ApplyInstallationStartup(optedOut, false);
             Equal(false, optedOut.startWithWindows);
-            App.ApplyInstallationStartup(optedOut, null);
+            NoteApplicationService.ApplyInstallationStartup(optedOut, null);
             Equal(false, optedOut.startWithWindows);
             var previous = Loc.Culture;
             try
@@ -608,7 +703,7 @@ namespace StickyNote.Tests
             }
         }
 
-        // Verify factory defaults and persisted display modes survive loading and copying.
+        // QA: verify default and persisted display modes after round trips.
         private static void DisplayModeDefaults()
         {
             Equal("desktop", new Settings().displayMode);
@@ -654,7 +749,7 @@ namespace StickyNote.Tests
                     window.WindowState = WindowState.Maximized;
                     Pump(30);
                     Equal(Visibility.Visible, button.Visibility);
-                    window.Reposition();
+                    window.Reposition(ScreenService.WorkAreas(window));
                     Pump(30);
                     Equal(original, new Rect(note.x, note.y, note.width, note.height));
                     button.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
@@ -672,7 +767,7 @@ namespace StickyNote.Tests
                     Equal(400d, note.height);
                     window.WindowState = WindowState.Maximized;
                     Pump(30);
-                    window.ContextMenu.Items.OfType<System.Windows.Controls.MenuItem>()
+                    window.GetOptionsMenu().Items.OfType<System.Windows.Controls.MenuItem>()
                     .Single(item => Equals(item.Header, Loc.Get("RestoreSize")))
                     .RaiseEvent(new RoutedEventArgs(System.Windows.Controls.MenuItem.ClickEvent));
                     Pump(30);
@@ -715,6 +810,7 @@ namespace StickyNote.Tests
             AssertRestoredCursorVertical(cursor.Y, local.Y, title.ActualHeight, bottomRight.Y, area);
         }
 
+        // QA: check the pointer's horizontal position after restore.
         private static void AssertRestoredCursorHorizontal(double cursorX, double localX, double width,
             System.Drawing.Rectangle area)
         {
@@ -722,6 +818,7 @@ namespace StickyNote.Tests
                 Equal(true, localX >= -1 && localX <= width + 1);
         }
 
+        // QA: check the pointer's vertical position after restore.
         private static void AssertRestoredCursorVertical(double cursorY, double localY, double titleHeight,
             double bottom, System.Drawing.Rectangle area)
         {
@@ -787,6 +884,7 @@ namespace StickyNote.Tests
                 Pump(30);
                 window.BeginTitleEdit();
                 title.Text = "Cancelled";
+                Equal("After", note.title);
                 title.RaiseEvent(new System.Windows.Input.KeyEventArgs(System.Windows.Input.Keyboard.PrimaryDevice,
                     PresentationSource.FromVisual(window), 0, System.Windows.Input.Key.Escape)
                 {
@@ -797,7 +895,9 @@ namespace StickyNote.Tests
                 Equal(24d, note.fontSize);
                 Equal("After", titleDisplay.Text);
                 Equal(null, window.FindName("ModeStatus"));
-                var headers = window.ContextMenu.Items.OfType<System.Windows.Controls.MenuItem>().Select(item => item.Header).ToArray();
+                var menu = window.GetOptionsMenu().Items.OfType<System.Windows.Controls.MenuItem>().ToArray();
+                Equal(Visibility.Collapsed, menu.Single(item => Equals(item.Header, Loc.Get("RestoreSize"))).Visibility);
+                var headers = menu.Select(item => item.Header).ToArray();
                 Equal(true, headers.Contains(Loc.Get("Settings")));
                 Equal(false, headers.Contains(Loc.Get("Manager")));
                 Equal(false, headers.Contains(Loc.Get("Hide")));
@@ -811,7 +911,12 @@ namespace StickyNote.Tests
                 Equal("Arial", editor.FontFamily.Source);
                 Equal(false, headers.Contains("Rename"));
                 Equal("After", service.Snapshot().notes.notes.Single().title);
+                Equal(false, editor.AcceptsTab);
                 SavePreview(window, "note-preview.png");
+                window.Width = window.MinWidth;
+                window.Height = window.MinHeight;
+                Pump(20);
+                SavePreview(window, "note-compact-preview.png");
             }
             finally
             {
@@ -826,28 +931,23 @@ namespace StickyNote.Tests
             try
             {
                 Equal("#123456", dialog.SelectedColor);
-                var panel = (System.Windows.Controls.StackPanel)((System.Windows.Controls.ScrollViewer)dialog.Content).Content;
-                var sliders = panel.Children.OfType<System.Windows.Controls.Slider>().ToArray();
-                Equal(4, sliders.Length);
-                sliders[1].Value = 255;
-                sliders[2].Value = 0;
-                sliders[3].Value = 128;
+                dialog.RedInput.Value = 255;
+                dialog.GreenInput.Value = 0;
+                dialog.BlueInput.Value = 128;
                 Equal("#FF0080", dialog.SelectedColor);
-                sliders[0].Value = 120;
+                dialog.HueInput.Value = 120;
                 dialog.SelectAt(1, 0);
                 Equal("#00FF00", dialog.SelectedColor);
                 dialog.SelectAt(0, 0);
                 Equal("#FFFFFF", dialog.SelectedColor);
                 dialog.SelectAt(2, 2);
                 Equal("#000000", dialog.SelectedColor);
-                var palette = panel.Children.OfType<System.Windows.Controls.Primitives.UniformGrid>().Single();
+                var palette = dialog.PaletteGrid;
                 Equal(32, palette.Children.Count);
                 var swatch = (System.Windows.Controls.Button)palette.Children[0];
                 swatch.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
                 Equal((string)swatch.Tag, dialog.SelectedColor);
-                var buttons = panel.Children.OfType<System.Windows.Controls.StackPanel>().Single();
-                var reset = buttons.Children.OfType<System.Windows.Controls.Button>().Single(button => button.Name == "ResetColorButton");
-                reset.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                dialog.ResetColorButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
                 Equal(new Settings().backgroundColor, dialog.SelectedColor);
                 dialog.Show();
                 Pump(30);
@@ -860,9 +960,7 @@ namespace StickyNote.Tests
             var foreground = new StickyNote.Views.ColorWindow("#FFFFFF", new Settings().foregroundColor);
             try
             {
-                var panel = (System.Windows.Controls.StackPanel)((System.Windows.Controls.ScrollViewer)foreground.Content).Content;
-                var buttons = panel.Children.OfType<System.Windows.Controls.StackPanel>().Single();
-                buttons.Children.OfType<System.Windows.Controls.Button>().Single(button => button.Name == "ResetColorButton").RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                foreground.ResetColorButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
                 Equal(new Settings().foregroundColor, foreground.SelectedColor);
             }
             finally
@@ -904,6 +1002,17 @@ namespace StickyNote.Tests
             {
                 dialog.Close();
             }
+            var missing = new StickyNote.Views.FontWindow("Unavailable font example");
+            try
+            {
+                Equal("Unavailable font example", missing.SelectedFont);
+                Equal(Visibility.Visible, missing.FontStatus.Visibility);
+                Equal(StickyNote.Views.InstalledFonts.Resolve("Segoe UI"), missing.Preview.FontFamily);
+            }
+            finally
+            {
+                missing.Close();
+            }
         }
 
         // QA: compare version numbers; never accept arbitrary response content.
@@ -914,6 +1023,7 @@ namespace StickyNote.Tests
             Throws(() => UpdateService.ParseVersion("<html>error</html>"));
             Throws(() => UpdateService.ParseVersion("1.2"));
             Throws(() => UpdateService.ParseVersion("1.2.3.4"));
+            Throws(() => UpdateService.ParseVersion("1.2.3\n"));
             Throws(() => UpdateService.ParseVersion(null));
         }
 
@@ -941,108 +1051,145 @@ namespace StickyNote.Tests
             File.Move(path + ".tmp", path);
         }
 
-        // QA: inspect settings and launch behavior without starting storage, tray or registry code.
+        // QA: inspect settings with an isolated data directory.
         private static void SettingsControls()
         {
-            var app = new TestApplication
+            var app = new TestApplication { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+            using (var storage = Store("settings-ui"))
             {
-                ShutdownMode = ShutdownMode.OnExplicitShutdown
-            };
-            using (var service = new NoteService(new Settings
+                var initial = Data("settings");
+                initial.settings.normalModeDefaultApplied = true;
+                initial.settings.opacity = .81;
+                initial.settings.backgroundColor = "#112233";
+                initial.settings.foregroundColor = "#FFFFFF";
+                initial.settings.fontFamily = "Arial";
+                storage.SaveAsync(initial, 0).Wait();
+                using (var session = new NoteApplicationService(storage, new LogService(storage.Root), error => { throw error; }))
+                {
+                    CheckSettingsWindow(app, session);
+                    var originalCulture = Loc.Culture;
+                    try
+                    {
+                        Loc.Culture = System.Globalization.CultureInfo.GetCultureInfo("en-US");
+                        CheckCompactSettings(app, session);
+                    }
+                    finally
+                    {
+                        Loc.Culture = originalCulture;
+                    }
+                }
+            }
+        }
+
+        // QA: verify settings values, factory reset and scroll access.
+        private static void CheckSettingsWindow(App app, NoteApplicationService session)
+        {
+            var window = new StickyNote.Views.SettingsWindow(app, session);
+            try
             {
-                normalModeDefaultApplied = true,
-                opacity = .81,
-                backgroundColor = "#112233",
-                foregroundColor = "#FFFFFF",
-                fontFamily = "Arial"
-            }, () => { }))
+                window.Show();
+                Pump(30);
+                Equal(false, window.ShowInTaskbar);
+                Equal(true, window.Startup.IsChecked);
+                Equal(null, window.FindName("LanguageChoice"));
+                Equal(null, window.FindName("BackgroundChoice"));
+                Equal(.01, window.OpacityInput.TickFrequency);
+                Equal(.01, window.OpacityInput.SmallChange);
+                window.OpacityInput.Value = .57;
+                var captured = window.CaptureSettings();
+                Equal(.57, captured.opacity);
+                Equal(true, captured.normalModeDefaultApplied);
+                Equal("desktop", captured.displayMode);
+                window.Startup.IsChecked = false;
+                window.FontInput.Value = 30;
+                window.ModeChoice.SelectedValue = "topmost";
+                window.ResetButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                captured = window.CaptureSettings();
+                Equal(1d, captured.opacity);
+                Equal(14d, captured.fontSize);
+                Equal("desktop", captured.displayMode);
+                Equal(true, captured.startWithWindows);
+                Equal(true, captured.normalModeDefaultApplied);
+                Equal(new Settings().backgroundColor, captured.backgroundColor);
+                Equal(new Settings().foregroundColor, captured.foregroundColor);
+                Equal("Segoe UI", captured.fontFamily);
+                Equal(.81, session.Notes.Settings.opacity);
+                Equal("#112233", session.Notes.Settings.backgroundColor);
+                Equal(UpdateService.Current.ToString(3), window.VersionValue.Text);
+                Pump(30);
+                SavePreview(window, "settings-preview.png");
+                window.SettingsScroll.ScrollToBottom();
+                Pump(30);
+                SavePreview(window, "settings-bottom-preview.png");
+            }
+            finally
             {
-                typeof(App).GetProperty("Notes").GetSetMethod(true).Invoke(app, new object[]
+                window.Close();
+            }
+        }
+
+        // QA: render a minimum-size settings window with all footer actions visible.
+        private static void CheckCompactSettings(App app, NoteApplicationService session)
+        {
+            var window = new StickyNote.Views.SettingsWindow(app, session);
+            try
+            {
+                window.Width = window.MinWidth;
+                window.Height = window.MinHeight;
+                window.Show();
+                Pump(30);
+                Equal(true, window.SettingsScroll.ScrollableHeight > 0);
+                Equal(true, window.SaveButton.IsVisible);
+                Equal(true, window.ResetButton.IsVisible);
+                Equal(true, window.CancelButton.IsVisible);
+                SavePreview(window, "settings-compact-preview.png");
+            }
+            finally
+            {
+                window.Close();
+            }
+        }
+
+        // QA: keep login after a deliberately empty save distinct from the initial launch.
+        private static void LaunchBehavior()
+        {
+            using (var storage = Store("launch-ui"))
+            {
+                var log = new LogService(storage.Root);
+                using (var first = new NoteApplicationService(storage, log, error => { throw error; }))
                 {
-                    service
-                });
-                var window = new StickyNote.Views.SettingsWindow(app);
-                try
-                {
-                    window.Show();
-                    Pump(30);
-                    Equal(false, window.ShowInTaskbar);
-                    Equal(true, ((System.Windows.Controls.CheckBox)window.FindName("Startup")).IsChecked);
-                    Equal(null, window.FindName("LanguageChoice"));
-                    Equal(null, window.FindName("BackgroundChoice"));
-                    Equal(true, window.FindName("BackgroundButton") is System.Windows.Controls.Button);
-                    Equal(true, window.FindName("ForegroundButton") is System.Windows.Controls.Button);
-                    Equal(true, window.FindName("FontInput") is System.Windows.Controls.Slider);
-                    var opacitySlider = (System.Windows.Controls.Slider)window.FindName("OpacityInput");
-                    Equal(.01, opacitySlider.TickFrequency);
-                    Equal(.01, opacitySlider.SmallChange);
-                    opacitySlider.Value = .57;
-                    var captured = window.CaptureSettings();
-                    Equal(.57, captured.opacity);
-                    Equal(true, captured.normalModeDefaultApplied);
-                    Equal("desktop", captured.displayMode);
-                    ((System.Windows.Controls.CheckBox)window.FindName("Startup")).IsChecked = false;
-                    ((System.Windows.Controls.Slider)window.FindName("FontInput")).Value = 30;
-                    ((System.Windows.Controls.ComboBox)window.FindName("ModeChoice")).SelectedIndex = 2;
-                    ((System.Windows.Controls.Button)window.FindName("ResetButton")).RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
-                    captured = window.CaptureSettings();
-                    Equal(1d, captured.opacity);
-                    Equal(14d, captured.fontSize);
-                    Equal("desktop", captured.displayMode);
-                    Equal(true, captured.startWithWindows);
-                    Equal(true, captured.normalModeDefaultApplied);
-                    Equal(new Settings().backgroundColor, captured.backgroundColor);
-                    Equal(new Settings().foregroundColor, captured.foregroundColor);
-                    Equal("Segoe UI", captured.fontFamily);
-                    Equal(.81, service.Settings.opacity);
-                    Equal("#112233", service.Settings.backgroundColor);
-                    Equal(true, window.FindName("FontFamilyButton") is System.Windows.Controls.Button);
-                    Equal(UpdateService.Current.ToString(3), ((System.Windows.Controls.TextBlock)window.FindName("VersionValue")).Text);
-                    Pump(30);
-                    SavePreview(window, "settings-preview.png");
-                    ((System.Windows.Controls.ScrollViewer)window.FindName("SettingsScroll")).ScrollToBottom();
-                    Pump(30);
-                    SavePreview(window, "settings-bottom-preview.png");
+                    Equal(0, first.Notes.Notes.Count);
+                    first.OpenOnLaunch(true, ScreenService.PlaceFirstNote);
+                    var note = first.Notes.Notes.Single();
+                    var area = SystemParameters.WorkArea;
+                    Equal(Math.Max(area.Left, area.Right - note.width - 16), note.x);
+                    Equal(area.Top + 16, note.y);
+                    first.Notes.Delete(note);
+                    Await(first.FlushAsync());
                 }
-                finally
-                {
-                    window.Close();
-                }
-                using (var storage = Store("launch-ui"))
-                {
-                    storage.Load();
-                    typeof(App).GetField("storage", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).SetValue(app, storage);
-                    Equal(0, service.Notes.Count);
-                    app.OpenInitialNotes(true);
-                    Equal(1, service.Notes.Count);
-                    var area = System.Windows.SystemParameters.WorkArea;
-                    Equal(Math.Max(area.Left, area.Right - service.Notes[0].width - 16), service.Notes[0].x);
-                    Equal(area.Top + 16, service.Notes[0].y);
-                    service.Delete(service.Notes[0]);
-                    storage.SaveAsync(service.Snapshot(), 1).GetAwaiter().GetResult();
-                    service.Load(storage.Load().notes.notes);
-                    app.OpenInitialNotes(true);
-                    Equal(0, service.Notes.Count);
-                    app.OpenInitialNotes(false);
-                    Equal(1, service.Notes.Count);
-                    var first = service.Notes[0];
-                    service.Hide(first);
-                    app.OpenNotes();
-                    Equal(1, service.Notes.Count);
-                    Equal(true, first.isVisible);
-                    app.NewNote();
-                    Equal(2, service.Notes.Count);
-                    app.OpenNotes();
-                    Equal(2, service.Notes.Count);
-                    Equal(true, service.Notes.All(n => n.isVisible));
-                }
+            }
+            using (var storage = Store("launch-ui"))
+            using (var session = new NoteApplicationService(storage, new LogService(storage.Root), error => { throw error; }))
+            {
+                session.OpenOnLaunch(true, ScreenService.PlaceFirstNote);
+                Equal(0, session.Notes.Notes.Count);
+                session.OpenOnLaunch(false, ScreenService.PlaceFirstNote);
+                var note = session.Notes.Notes.Single();
+                session.Notes.Hide(note);
+                session.OpenNotes();
+                Equal(true, note.isVisible);
+                session.Notes.Create();
+                session.OpenNotes();
+                Equal(2, session.Notes.Notes.Count);
+                Equal(true, session.Notes.Notes.All(item => item.isVisible));
+                Await(session.FlushAsync());
             }
         }
 
         // QA: dispatcher startup must never start real storage, tray or registry code.
         private sealed class TestApplication : App
         {
-            // Suppress production startup so control tests never register a real app instance.
+            // QA: bypass the real tray and Windows startup initialization.
             protected override void OnStartup(StartupEventArgs e)
             {
             }

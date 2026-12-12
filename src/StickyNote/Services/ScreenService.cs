@@ -1,6 +1,6 @@
 using System;
-using System.Linq;
 using System.Windows;
+using System.Windows.Interop;
 using System.Windows.Media;
 using StickyNote.Models;
 using Forms = System.Windows.Forms;
@@ -9,44 +9,119 @@ namespace StickyNote.Services
 {
     public static class ScreenService
     {
-        // RECT: choose nearest visible work area.
+        // RECT: choose the monitor with the most overlap or the closest origin.
         public static Rect Clamp(Rect note, Rect[] workAreas)
         {
             if (workAreas == null || workAreas.Length == 0) return note;
-            var target = workAreas.OrderByDescending(r =>
-            {
-                var i = Rect.Intersect(note, r);
-                return i.IsEmpty ? 0 : i.Width * i.Height;
-            })
-                .ThenBy(r => Math.Pow(r.Left - note.Left, 2) + Math.Pow(r.Top - note.Top, 2)).First();
-            double width = Math.Min(note.Width, target.Width), height = Math.Min(note.Height, target.Height);
-            return new Rect(Math.Max(target.Left, Math.Min(note.Left, target.Right - width)), Math.Max(target.Top, Math.Min(note.Top, target.Bottom - height)), width, height);
+            var target = BestArea(note, workAreas);
+            var width = Math.Min(note.Width, target.Width);
+            var height = Math.Min(note.Height, target.Height);
+            return new Rect(
+                Math.Max(target.Left, Math.Min(note.Left, target.Right - width)),
+                Math.Max(target.Top, Math.Min(note.Top, target.Bottom - height)),
+                width, height);
         }
 
-        // DPI: clamp to current work area.
-        public static void Reposition(Window window, Note note)
+        // MON: select a work area in one pass.
+        private static Rect BestArea(Rect note, Rect[] workAreas)
+        {
+            int best = 0;
+            double area = -1, distance = double.MaxValue;
+            for (int index = 0; index < workAreas.Length; index++)
+            {
+                var candidate = workAreas[index];
+                var overlap = Overlap(note, candidate);
+                var dx = candidate.Left - note.Left;
+                var dy = candidate.Top - note.Top;
+                var squaredDistance = dx * dx + dy * dy;
+                if (!Closer(overlap, area, squaredDistance, distance)) continue;
+                best = index;
+                area = overlap;
+                distance = squaredDistance;
+            }
+            return workAreas[best];
+        }
+
+        // RECT: measure the visible part of a note on one monitor.
+        private static double Overlap(Rect note, Rect area)
+        {
+            var intersection = Rect.Intersect(note, area);
+            return intersection.IsEmpty ? 0 : intersection.Width * intersection.Height;
+        }
+
+        // MON: break equal overlap by distance.
+        private static bool Closer(double overlap, double bestOverlap, double distance, double bestDistance)
+        {
+            return overlap > bestOverlap || (overlap == bestOverlap && distance < bestDistance);
+        }
+
+        // DPI: read monitor work areas in WPF coordinates.
+        internal static Rect[] WorkAreas(Window window)
+        {
+            var screens = Forms.Screen.AllScreens;
+            var transform = ScreenTransform(window);
+            var areas = new Rect[screens.Length];
+            for (int index = 0; index < areas.Length; index++)
+            {
+                areas[index] = ToRect(screens[index].WorkingArea, transform);
+            }
+            return areas;
+        }
+
+        // DPI: convert physical pixels using the window's system DPI.
+        private static Matrix ScreenTransform(Window window)
         {
             var source = PresentationSource.FromVisual(window);
-            var matrix = source != null && source.CompositionTarget != null ? source.CompositionTarget.TransformFromDevice : Matrix.Identity;
-            var areas = Forms.Screen.AllScreens.Select(s =>
-            {
-                var area = s.WorkingArea;
-                return new Rect(matrix.Transform(new Point(area.Left, area.Top)), matrix.Transform(new Point(area.Right, area.Bottom)));
-            }).ToArray();
-            var rect = Clamp(new Rect(note.x, note.y, note.width, note.height), areas);
-            window.Left = rect.Left;
-            window.Top = rect.Top;
-            window.Width = rect.Width;
-            window.Height = rect.Height;
-            var center = new System.Drawing.Point((int)(rect.X / matrix.M11 + rect.Width / matrix.M11 / 2), (int)(rect.Y / matrix.M22 + rect.Height / matrix.M22 / 2));
-            note.monitorDeviceName = Forms.Screen.FromPoint(center).DeviceName;
+            if (source == null || source.CompositionTarget == null) return Matrix.Identity;
+            return source.CompositionTarget.TransformFromDevice;
         }
 
-        // MON: record current display.
-        public static void UpdateMonitor(Window window, Note note)
+        // RECT: convert a monitor work area from pixels to DIPs.
+        private static Rect ToRect(System.Drawing.Rectangle area, Matrix transform)
         {
-            var handle = new System.Windows.Interop.WindowInteropHelper(window).Handle;
-            if (handle != IntPtr.Zero) note.monitorDeviceName = Forms.Screen.FromHandle(handle).DeviceName;
+            return new Rect(transform.Transform(new Point(area.Left, area.Top)),
+                transform.Transform(new Point(area.Right, area.Bottom)));
+        }
+
+        // MON: place the first note near the primary work area's upper right.
+        internal static void PlaceFirstNote(Note note)
+        {
+            var area = SystemParameters.WorkArea;
+            note.x = Math.Max(area.Left, area.Right - note.width - 16);
+            note.y = area.Top + 16;
+        }
+
+        // RECT: restore normal bounds with the dragged title under the pointer.
+        internal static Rect RestoreAtPointer(Window window, double titleHeight)
+        {
+            var cursor = Forms.Cursor.Position;
+            var pixel = new Point(cursor.X, cursor.Y);
+            var local = window.PointFromScreen(pixel);
+            var horizontalAnchor = Math.Max(0, Math.Min(1, local.X / window.ActualWidth));
+            var verticalAnchor = Math.Max(0, Math.Min(titleHeight, local.Y));
+            var transform = ScreenTransform(window);
+            var point = transform.Transform(pixel);
+            var workArea = ToRect(Forms.Screen.FromPoint(cursor).WorkingArea, transform);
+            window.WindowState = WindowState.Normal;
+            var bounds = new Rect(point.X - window.Width * horizontalAnchor, point.Y - verticalAnchor,
+                window.Width, window.Height);
+            return Clamp(bounds, new[] { workArea });
+        }
+
+        // MON: read the device name from the window's current monitor.
+        internal static string MonitorName(Window window)
+        {
+            var handle = new WindowInteropHelper(window).Handle;
+            return handle == IntPtr.Zero ? null : Forms.Screen.FromHandle(handle).DeviceName;
+        }
+
+        // DPI: bound a modal dialog to the owner's monitor.
+        internal static void FitDialog(Window dialog, Window owner)
+        {
+            var handle = new WindowInteropHelper(owner).Handle;
+            var area = ToRect(Forms.Screen.FromHandle(handle).WorkingArea, ScreenTransform(owner));
+            dialog.MaxWidth = Math.Max(dialog.MinWidth, area.Width - 24);
+            dialog.MaxHeight = Math.Max(dialog.MinHeight, area.Height - 24);
         }
     }
 }

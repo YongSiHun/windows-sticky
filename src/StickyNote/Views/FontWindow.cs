@@ -1,87 +1,44 @@
+using System;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Media;
-using StickyNote.Utilities;
+using StickyNote.Services;
 
 namespace StickyNote.Views
 {
-    public sealed class FontWindow : Window
+    public sealed partial class FontWindow : Window
     {
-        internal ComboBox FontChoice { get; private set; }
-        internal TextBlock Preview { get; private set; }
-        internal string SelectedFont
-        {
-            get
-            {
-                return (string)FontChoice.SelectedItem;
-            }
-        }
+        internal string SelectedFont { get { return FontChoice.SelectedItem as string; } }
 
-        // Offer installed fonts while retaining a saved font that is unavailable locally.
+        // INIT: list installed fonts and retain a saved family when it is unavailable.
         internal FontWindow(string current)
         {
-            Title = Loc.Get("FontFamily");
-            Width = 380;
-            SizeToContent = SizeToContent.Height;
-            ResizeMode = ResizeMode.NoResize;
-            ShowInTaskbar = false;
-            WindowStartupLocation = WindowStartupLocation.CenterOwner;
-            var panel = new StackPanel
-            {
-                Margin = new Thickness(18)
-            };
-            var fonts = Fonts.SystemFontFamilies.Select(font => font.Source).Concat(new[] { current }).Distinct().OrderBy(name => name).ToArray();
-            FontChoice = new ComboBox
-            {
-                ItemsSource = fonts,
-                SelectedItem = current,
-                MaxDropDownHeight = 240
-            };
-            System.Windows.Automation.AutomationProperties.SetName(FontChoice, Loc.Get("FontFamily"));
-            Preview = new TextBlock
-            {
-                Text = Loc.Get("FontSample"),
-                FontFamily = new FontFamily(current),
-                FontSize = 22,
-                TextWrapping = TextWrapping.Wrap,
-                Margin = new Thickness(0, 18, 0, 18)
-            };
-            FontChoice.SelectionChanged += (s, e) => Preview.FontFamily = new FontFamily(SelectedFont);
-            panel.Children.Add(FontChoice);
-            panel.Children.Add(Preview);
-            var buttons = new StackPanel
-            {
-                Orientation = Orientation.Horizontal,
-                HorizontalAlignment = HorizontalAlignment.Right
-            };
-            var cancel = new Button
-            {
-                Content = Loc.Get("Cancel"),
-                IsCancel = true,
-                MinWidth = 72
-            };
-            var save = new Button
-            {
-                Content = Loc.Get("Save"),
-                IsDefault = true,
-                MinWidth = 72
-            };
-            save.Click += (s, e) => DialogResult = true;
-            buttons.Children.Add(cancel);
-            buttons.Children.Add(save);
-            panel.Children.Add(buttons);
-            Content = panel;
+            InitializeComponent();
+            var names = InstalledFonts.Names;
+            var match = Array.Find(names, name => string.Equals(name, current, StringComparison.OrdinalIgnoreCase));
+            FontChoice.ItemsSource = match == null ? new[] { current }.Concat(names) : names;
+            FontChoice.SelectedItem = match ?? current;
         }
 
-        // Return the chosen font only when the user accepts the dialog.
-        public static string Ask(Window owner, string current)
+        // FONT: render the sample using the local typeface or the system fallback.
+        private void FontChanged(object sender, SelectionChangedEventArgs e)
         {
-            var dialog = new FontWindow(current)
-            {
-                Owner = owner,
-                Icon = owner.Icon
-            };
+            if (SelectedFont == null) return;
+            Preview.FontFamily = InstalledFonts.Resolve(SelectedFont);
+            FontStatus.Visibility = InstalledFonts.Contains(SelectedFont) ? Visibility.Collapsed : Visibility.Visible;
+        }
+
+        // UI: accept the selected font.
+        private void ApplyFont(object sender, RoutedEventArgs e)
+        {
+            DialogResult = true;
+        }
+
+        // UI: return the typeface when the user applies the choice.
+        internal static string Ask(Window owner, string current)
+        {
+            var dialog = new FontWindow(current) { Owner = owner, Icon = owner.Icon };
+            ScreenService.FitDialog(dialog, owner);
             return dialog.ShowDialog() == true ? dialog.SelectedFont : null;
         }
     }

@@ -1,81 +1,83 @@
 <?xml version="1.0" encoding="utf-8"?>
 <root>
-<resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
-<resheader name="version"><value>2.0</value></resheader>
-<resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms</value></resheader>
-<resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms</value></resheader>
-<data name="AppTitle" xml:space="preserve"><value>Windows Stricky</value></data>
-<data name="NewNote" xml:space="preserve"><value>New note</value></data>
-<data name="Hide" xml:space="preserve"><value>Hide</value></data>
-<data name="Show" xml:space="preserve"><value>Show</value></data>
-<data name="Options" xml:space="preserve"><value>Note options</value></data>
-<data name="Title" xml:space="preserve"><value>Title</value></data>
-<data name="Content" xml:space="preserve"><value>Note content</value></data>
-<data name="Manager" xml:space="preserve"><value>Note manager</value></data>
-<data name="Settings" xml:space="preserve"><value>Settings</value></data>
-<data name="Search" xml:space="preserve"><value>Search title and content</value></data>
-<data name="Delete" xml:space="preserve"><value>Delete</value></data>
-<data name="DeleteConfirm" xml:space="preserve"><value>Delete this note? This cannot be undone.</value></data>
-<data name="Duplicate" xml:space="preserve"><value>Duplicate</value></data>
-<data name="Background" xml:space="preserve"><value>Background color</value></data>
-<data name="Foreground" xml:space="preserve"><value>Text color</value></data>
-<data name="FontSize" xml:space="preserve"><value>Font size</value></data>
-<data name="Opacity" xml:space="preserve"><value>Opacity</value></data>
-<data name="Mode" xml:space="preserve"><value>Display mode</value></data>
-<data name="desktop" xml:space="preserve"><value>Pin to desktop</value></data>
-<data name="normal" xml:space="preserve"><value>Normal window</value></data>
-<data name="topmost" xml:space="preserve"><value>Always on top</value></data>
-<data name="Fallback" xml:space="preserve"><value>Desktop unavailable</value></data>
-<data name="Color0" xml:space="preserve"><value>Yellow</value></data>
-<data name="Color1" xml:space="preserve"><value>Green</value></data>
-<data name="Color2" xml:space="preserve"><value>Blue</value></data>
-<data name="Color3" xml:space="preserve"><value>Pink</value></data>
-<data name="Color4" xml:space="preserve"><value>Purple</value></data>
-<data name="Color5" xml:space="preserve"><value>White</value></data>
-<data name="Color6" xml:space="preserve"><value>Gray</value></data>
-<data name="Custom" xml:space="preserve"><value>Custom</value></data>
-<data name="Invalid" xml:space="preserve"><value>Invalid input.</value></data>
-<data name="Save" xml:space="preserve"><value>Save</value></data>
-<data name="ShowAll" xml:space="preserve"><value>Show all notes</value></data>
-<data name="HideAll" xml:space="preserve"><value>Hide all</value></data>
-<data name="Startup" xml:space="preserve"><value>Start with Windows</value></data>
-<data name="Export" xml:space="preserve"><value>Export backup</value></data>
-<data name="Restore" xml:space="preserve"><value>Restore backup</value></data>
-<data name="Success" xml:space="preserve"><value>Backup saved.</value></data>
-<data name="RestoreConfirm" xml:space="preserve"><value>Replace notes and settings with this backup? Current data will be backed up first.</value></data>
-<data name="RestoreSuccess" xml:space="preserve"><value>Restored.</value></data>
-<data name="Exit" xml:space="preserve"><value>Exit</value></data>
-<data name="SaveError" xml:space="preserve"><value>Unable to save. Check disk space and permissions, and export a backup.</value></data>
-<data name="InstanceUnavailable" xml:space="preserve"><value>Could not reach the open app. Try again in a moment.</value></data>
-<data name="RecoveryBlocked" xml:space="preserve"><value>Neither data nor a valid backup could be read. Autosave is blocked and originals preserved. Restore a valid backup in Settings.</value></data>
-<data name="Recovered" xml:space="preserve"><value>Recovered previous valid data. Corrupt originals were preserved.</value></data>
-<data name="StartupError" xml:space="preserve"><value>Unable to start. Check data folder permissions and logs.</value></data>
-<data name="OperationError" xml:space="preserve"><value>Unable to complete the operation. Check input, file permissions and disk space.</value></data>
-<data name="ExitSaveError" xml:space="preserve"><value>Recent changes could not be saved. Exit without saving?</value></data>
-<data name="ChooseColor" xml:space="preserve"><value>Choose color</value></data>
-<data name="Cancel" xml:space="preserve"><value>Cancel</value></data>
-<data name="Red" xml:space="preserve"><value>Red (R)</value></data>
-<data name="Green" xml:space="preserve"><value>Green (G)</value></data>
-<data name="Blue" xml:space="preserve"><value>Blue (B)</value></data>
-<data name="Version" xml:space="preserve"><value>App version</value></data>
-<data name="CheckUpdates" xml:space="preserve"><value>Check for updates</value></data>
-<data name="CheckingUpdates" xml:space="preserve"><value>Checking for updates…</value></data>
-<data name="LatestVersion" xml:space="preserve"><value>You have the latest version.</value></data>
-<data name="UpdateAvailable" xml:space="preserve"><value>Version {0} is available.</value></data>
-<data name="UpdateFailed" xml:space="preserve"><value>Unable to check for updates. Check your connection.</value></data>
-<data name="OpenDownloads" xml:space="preserve"><value>Open downloads</value></data>
-<data name="FontFamily" xml:space="preserve"><value>Font</value></data>
-<data name="FontSample" xml:space="preserve"><value>Windows Stricky
-Sample note 123</value></data>
-<data name="Palette" xml:space="preserve"><value>Preset colors</value></data>
-<data name="Hue" xml:space="preserve"><value>Hue</value></data>
-<data name="ColorDragHint" xml:space="preserve"><value>Click or drag on the color palette to select.</value></data>
-<data name="EditTitleHint" xml:space="preserve"><value>Drag to move; double-click to edit title</value></data>
-<data name="StartupMissing" xml:space="preserve"><value>Automatic startup is currently disabled.</value></data>
-<data name="ResetDefaults" xml:space="preserve"><value>Reset defaults</value></data>
-<data name="StartupRegistrationFailed" xml:space="preserve"><value>Check the app’s startup registration in Windows startup settings.</value></data>
-<data name="StartupRegistered" xml:space="preserve"><value>Automatic startup is currently registered.</value></data>
-<data name="RestoreSize" xml:space="preserve"><value>Restore size</value></data>
-<data name="NoteDefaults" xml:space="preserve"><value>New note defaults</value></data>
-<data name="Backup" xml:space="preserve"><value>Backup and restore</value></data>
+    <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+    <resheader name="version"><value>2.0</value></resheader>
+    <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms</value></resheader>
+    <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms</value></resheader>
+    <data name="AppTitle" xml:space="preserve"><value>Windows Stricky</value></data>
+    <data name="NewNote" xml:space="preserve"><value>New note</value></data>
+    <data name="UntitledNote" xml:space="preserve"><value>Untitled note</value></data>
+    <data name="Options" xml:space="preserve"><value>Note menu</value></data>
+    <data name="Title" xml:space="preserve"><value>Note title</value></data>
+    <data name="Content" xml:space="preserve"><value>Note body</value></data>
+    <data name="EditTitleHint" xml:space="preserve"><value>Drag to move. Double-click or press F2 to edit the title.</value></data>
+    <data name="Settings" xml:space="preserve"><value>Settings</value></data>
+    <data name="Delete" xml:space="preserve"><value>Delete note</value></data>
+    <data name="DeleteConfirm" xml:space="preserve"><value>Delete this note? You can’t undo this action.</value></data>
+    <data name="Duplicate" xml:space="preserve"><value>Duplicate note</value></data>
+    <data name="RestoreSize" xml:space="preserve"><value>Restore original size</value></data>
+    <data name="Background" xml:space="preserve"><value>Background color</value></data>
+    <data name="Foreground" xml:space="preserve"><value>Text color</value></data>
+    <data name="FontFamily" xml:space="preserve"><value>Font</value></data>
+    <data name="FontSize" xml:space="preserve"><value>Font size</value></data>
+    <data name="Opacity" xml:space="preserve"><value>Opacity</value></data>
+    <data name="Mode" xml:space="preserve"><value>Display mode</value></data>
+    <data name="desktop" xml:space="preserve"><value>Pin to desktop</value></data>
+    <data name="normal" xml:space="preserve"><value>Normal window</value></data>
+    <data name="topmost" xml:space="preserve"><value>Always on top</value></data>
+    <data name="DesktopFallback" xml:space="preserve"><value>Desktop unavailable. Showing as a normal window.</value></data>
+    <data name="ShowAll" xml:space="preserve"><value>Open all notes</value></data>
+    <data name="Exit" xml:space="preserve"><value>Quit</value></data>
+    <data name="Save" xml:space="preserve"><value>Save</value></data>
+    <data name="Apply" xml:space="preserve"><value>Apply</value></data>
+    <data name="Cancel" xml:space="preserve"><value>Cancel</value></data>
+    <data name="Close" xml:space="preserve"><value>Close</value></data>
+    <data name="ResetDefaults" xml:space="preserve"><value>Restore defaults</value></data>
+    <data name="Startup" xml:space="preserve"><value>Start with Windows</value></data>
+    <data name="StartupMissing" xml:space="preserve"><value>The app is missing from Windows startup registration.</value></data>
+    <data name="StartupRegistered" xml:space="preserve"><value>The app is still registered to start with Windows.</value></data>
+    <data name="StartupRegistrationFailed" xml:space="preserve"><value>Couldn’t check or change Windows startup registration.</value></data>
+    <data name="SettingsStartupWarning" xml:space="preserve"><value>Settings were saved. Windows startup registration could not be updated.</value></data>
+    <data name="SavingSettings" xml:space="preserve"><value>Saving settings…</value></data>
+    <data name="SettingsSaveError" xml:space="preserve"><value>Couldn’t save settings. Check disk space and folder permissions.</value></data>
+    <data name="NoteDefaults" xml:space="preserve"><value>Defaults for new notes</value></data>
+    <data name="Backup" xml:space="preserve"><value>Backup and restore</value></data>
+    <data name="JsonFiles" xml:space="preserve"><value>JSON files (*.json)|*.json</value></data>
+    <data name="Export" xml:space="preserve"><value>Export backup</value></data>
+    <data name="ExportingBackup" xml:space="preserve"><value>Saving backup…</value></data>
+    <data name="BackupSaved" xml:space="preserve"><value>Backup file saved.</value></data>
+    <data name="BackupExportError" xml:space="preserve"><value>Couldn’t save the backup. Choose another folder or check disk space.</value></data>
+    <data name="Restore" xml:space="preserve"><value>Restore from backup</value></data>
+    <data name="ReadingBackup" xml:space="preserve"><value>Checking backup file…</value></data>
+    <data name="RestoreConfirm" xml:space="preserve"><value>Replace your notes and settings with this backup? The app will save a copy of your current data first.</value></data>
+    <data name="RestoringBackup" xml:space="preserve"><value>Restoring notes and settings…</value></data>
+    <data name="RestoreSuccess" xml:space="preserve"><value>Notes and settings restored.</value></data>
+    <data name="RestoreStartupWarning" xml:space="preserve"><value>Notes and settings were restored. Windows startup registration could not be updated.</value></data>
+    <data name="UnsupportedBackup" xml:space="preserve"><value>This version of the app can’t open the backup. Use the version that created it or a newer one.</value></data>
+    <data name="InvalidBackup" xml:space="preserve"><value>The backup is damaged or has an invalid format. Choose another backup.</value></data>
+    <data name="BackupRestoreError" xml:space="preserve"><value>Couldn’t restore the backup. Check file access and available disk space.</value></data>
+    <data name="RecoveryBlocked" xml:space="preserve"><value>Saving is paused because the app couldn’t safely read your data. Your original files are preserved. Choose a backup to restore.</value></data>
+    <data name="Recovered" xml:space="preserve"><value>Your data was recovered from a previous save. The damaged files were preserved.</value></data>
+    <data name="SaveError" xml:space="preserve"><value>Couldn’t save your notes. You can export a backup from Settings.</value></data>
+    <data name="ExitSaveError" xml:space="preserve"><value>Couldn’t save your recent changes. Quit without saving?</value></data>
+    <data name="InstanceUnavailable" xml:space="preserve"><value>Couldn’t reach the running app. Try again in a moment.</value></data>
+    <data name="StartupError" xml:space="preserve"><value>Couldn’t start the app. Check permissions for its data folder.</value></data>
+    <data name="ChooseColor" xml:space="preserve"><value>Choose a color</value></data>
+    <data name="ResetColor" xml:space="preserve"><value>Reset color</value></data>
+    <data name="Hue" xml:space="preserve"><value>Hue</value></data>
+    <data name="Palette" xml:space="preserve"><value>Preset colors</value></data>
+    <data name="Red" xml:space="preserve"><value>Red (R)</value></data>
+    <data name="Green" xml:space="preserve"><value>Green (G)</value></data>
+    <data name="Blue" xml:space="preserve"><value>Blue (B)</value></data>
+    <data name="FontSample" xml:space="preserve"><value>Sample note 123
+가나다라마바사</value></data>
+    <data name="MissingFont" xml:space="preserve"><value>This font isn’t installed on this PC. The preview uses the system font.</value></data>
+    <data name="Version" xml:space="preserve"><value>App version</value></data>
+    <data name="CheckUpdates" xml:space="preserve"><value>Check for updates</value></data>
+    <data name="CheckingUpdates" xml:space="preserve"><value>Checking for updates…</value></data>
+    <data name="LatestVersion" xml:space="preserve"><value>You’re using the latest version.</value></data>
+    <data name="UpdateAvailable" xml:space="preserve"><value>Version {0} is available.</value></data>
+    <data name="UpdateFailed" xml:space="preserve"><value>Couldn’t check for updates. Check your internet connection.</value></data>
+    <data name="OpenDownloads" xml:space="preserve"><value>Open downloads</value></data>
+    <data name="DownloadsError" xml:space="preserve"><value>Couldn’t open the downloads page.</value></data>
 </root>

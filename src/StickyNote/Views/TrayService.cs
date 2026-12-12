@@ -4,19 +4,21 @@ using System.Windows;
 using StickyNote.Utilities;
 using Forms = System.Windows.Forms;
 
-namespace StickyNote.Services
+namespace StickyNote.Views
 {
-    public sealed class TrayService : IDisposable
+    internal sealed class TrayService : IDisposable
     {
         private readonly Forms.NotifyIcon icon;
         private readonly Forms.ContextMenuStrip menu;
         private readonly Icon applicationIcon;
-        // Create localized tray commands and release partial resources if display fails.
-        public TrayService(NoteService notes, Action newNote, Action openNotes, Action settings, Action exit)
+        private readonly Action showNotes;
+
+        // TRAY: show the localized app commands in the notification area.
+        internal TrayService(Action newNote, Action openNotes, Action settings, Action exit)
         {
             menu = new Forms.ContextMenuStrip();
             Add("NewNote", newNote);
-            Add("ShowAll", notes.ShowAll);
+            Add("ShowAll", openNotes);
             menu.Items.Add(new Forms.ToolStripSeparator());
             Add("Settings", settings);
             Add("Exit", exit);
@@ -42,7 +44,6 @@ namespace StickyNote.Services
             }
         }
 
-        private readonly Action showNotes;
         // UI: reopen existing editors on dispatcher.
         private void DoubleClick(object s, EventArgs e)
         {
@@ -56,9 +57,10 @@ namespace StickyNote.Services
         }
 
         // ERR: show localized tray notice.
-        public void Notify(string key)
+        internal void Notify(string key, bool information)
         {
-            icon.ShowBalloonTip(5000, Loc.Get("AppTitle"), Loc.Get(key), Forms.ToolTipIcon.Warning);
+            var type = information ? Forms.ToolTipIcon.Info : Forms.ToolTipIcon.Warning;
+            icon.ShowBalloonTip(5000, Loc.Get("AppTitle"), Loc.Get(key), type);
         }
 
         // FREE: release owned resources.

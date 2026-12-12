@@ -1,11 +1,13 @@
 using System;
+using System.ComponentModel;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using Microsoft.Win32;
-using StickyNote.Models;
 using StickyNote.Data;
+using StickyNote.Models;
 using StickyNote.Services;
 using StickyNote.Utilities;
 using StickyNote.Views;
@@ -16,16 +18,16 @@ namespace StickyNote
     {
         private SingleInstanceService instance;
         private StorageService storage;
+        private NoteApplicationService session;
         private LogService log;
-        private AutosaveService autosave;
         private TrayService tray;
         private SettingsWindow settings;
         private NoteWindows noteWindows;
-        private bool exiting, restoring, saveErrorShown;
-        private bool? installationStartupChoice;
-        public NoteService Notes { get; private set; }
-        private BackupService backups;
-        // INIT: compose services and show UI.
+        private bool exiting, restoring, cleanedUp;
+        private int repositionQueued;
+        private DateTime lastSaveNotice;
+
+        // INIT: compose the desktop app after acquiring the instance mutex.
         protected override void OnStartup(StartupEventArgs e)
         {
             base.OnStartup(e);
@@ -36,31 +38,36 @@ namespace StickyNote
             }
             try
             {
-                InitializeStorage(e);
-                bool login = e.Args.Contains("--startup");
-                if (!StartInstance(login)) return;
-                InitializeNotes();
-                InitializeShell();
-                ShowInitialWindows(login);
-                SubscribeEvents();
-                ShowRecoveryStatus();
+                Start(e.Args);
             }
             catch (Exception error)
             {
-                HandleStartupFailure(error);
+                if (log != null) log.Write("startup", error);
+                ShowMessage("StartupError", MessageBoxImage.Error);
+                Cleanup();
+                Shutdown(1);
             }
         }
 
-        // Report startup failure even when storage logging could not initialize.
-        private void HandleStartupFailure(Exception error)
+        // INIT: connect the application layer to windows, tray and session events.
+        private void Start(string[] args)
         {
-            if (log != null) log.Write("startup", error);
-            MessageBox.Show(Loc.Get("StartupError"), Loc.Get("AppTitle"));
-            Cleanup();
-            Shutdown(1);
+            bool login = args.Contains("--startup");
+            if (!AcquireInstance(login)) return;
+            var root = DataDirectory(args);
+            log = new LogService(root);
+            storage = new StorageService(root, log);
+            session = new NoteApplicationService(storage, log, SaveFailed);
+            noteWindows = new NoteWindows(session.Notes, log, ShowSettings);
+            InitializeTray();
+            session.OpenOnLaunch(login, ScreenService.PlaceFirstNote);
+            if (tray == null || session.RecoveryBlocked) ShowSettings();
+            SubscribeEvents();
+            if (session.Recovered && !session.RecoveryBlocked) Notify("Recovered", MessageBoxImage.Information);
+            InitializeLoginStartup();
         }
 
-        // UNINSTALL: do not load storage, create notes or register startup in the helper.
+        // SETUP: request a saved shutdown from the existing process.
         private void ShutdownForUninstall()
         {
             try
@@ -76,399 +83,259 @@ namespace StickyNote
             }
         }
 
-        // INIT: storage location; QA override is Debug-only.
-        private void InitializeStorage(StartupEventArgs e)
+        // PATH: use an isolated data directory for Debug diagnostics when requested.
+        private static string DataDirectory(string[] args)
         {
-            var root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "StickyNote");
 #if DEBUG
-            if (e.Args.Length == 2 && e.Args[0] == "--diagnostic-data-directory") root = Path.GetFullPath(e.Args[1]);
+            if (args.Length == 2 && args[0] == "--diagnostic-data-directory") return Path.GetFullPath(args[1]);
 #endif
-            log = new LogService(root);
-            storage = new StorageService(root, log);
+            return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "StickyNote");
         }
 
-        // IPC: activate existing instance.
-        private bool StartInstance(bool login)
+        // IPC: forward a second launch to the running instance.
+        private bool AcquireInstance(bool login)
         {
             instance = new SingleInstanceService();
             if (instance.IsFirst) return true;
-            if (!login && !instance.Signal()) MessageBox.Show(Loc.Get("InstanceUnavailable"), Loc.Get("AppTitle"));
-            instance.Dispose();
-            instance = null;
+            if (!login && !instance.Signal()) ShowMessage("InstanceUnavailable", MessageBoxImage.Warning);
             Shutdown();
             return false;
         }
 
-        // INIT: load detached data and wire autosave.
-        private void InitializeNotes()
-        {
-            var loaded = storage.Load();
-            ReadInstallationStartup(loaded.settings);
-            Notes = new NoteService(loaded.settings, RequestSave);
-            noteWindows = new NoteWindows(Notes, log);
-            autosave = new AutosaveService(storage, Notes.Snapshot, SaveFailed);
-            backups = new BackupService(storage);
-            Notes.Load(loaded.notes.notes);
-            if (installationStartupChoice.HasValue) RequestSave();
-        }
-
-        // Apply an explicit installer choice while preserving settings when none exists.
-        internal static void ApplyInstallationStartup(Settings settings, bool? choice)
-        {
-            if (choice.HasValue) settings.startWithWindows = choice.Value;
-        }
-
-        // Read installation preferences only when storage remains editable.
-        private void ReadInstallationStartup(Settings settings)
-        {
-            if (storage.RecoveryBlocked) return;
-            try
-            {
-                installationStartupChoice = StartupService.InstallationChoice();
-            }
-            catch (Exception error)
-            {
-                log.Write("startup-install-choice", error);
-            }
-            ApplyInstallationStartup(settings, installationStartupChoice);
-        }
-
-        // ERR: report first failure until next edit.
-        private void SaveFailed(Exception error)
-        {
-            log.Write("autosave", error);
-            if (saveErrorShown) return;
-            saveErrorShown = true;
-            if (tray != null)
-            {
-                tray.Notify("SaveError");
-                return;
-            }
-            MessageBox.Show(Loc.Get("SaveError"));
-        }
-
-        // INIT: optional tray and startup registration.
-        private void InitializeShell()
+        // TRAY: expose the same commands used by the main app.
+        private void InitializeTray()
         {
             try
             {
-                tray = new TrayService(Notes, NewNote, OpenNotes, ShowSettings, ExitApplication);
+                tray = new TrayService(NewNote, OpenNotes, ShowSettings, ExitApplication);
             }
             catch (Exception error)
             {
                 log.Write("tray-init", error);
             }
-            if (storage.RecoveryBlocked) return;
-            try
-            {
-                StartupService.Apply(Notes.Settings.startWithWindows);
-                CompleteInstallationStartup();
-            }
-            catch (Exception error)
-            {
-                log.Write("startup-refresh", error);
-                MessageBox.Show(Loc.Get("StartupRegistrationFailed"), Loc.Get("AppTitle"), MessageBoxButton.OK, MessageBoxImage.Warning);
-            }
         }
 
-        // SETUP: retain the installer choice until settings are durably saved.
-        private async void CompleteInstallationStartup()
+        // START: surface Windows registration errors independently of saved settings.
+        private async void InitializeLoginStartup()
         {
-            if (!installationStartupChoice.HasValue) return;
-            try
-            {
-                await FlushAsync();
-                StartupService.ClearInstallationChoice();
-                installationStartupChoice = null;
-            }
-            catch (Exception error)
-            {
-                log.Write("startup-install-save", error);
-                MessageBox.Show(Loc.Get("StartupRegistrationFailed"), Loc.Get("AppTitle"));
-            }
+            if (!await session.InitializeStartupAsync() && !exiting)
+                Notify("StartupRegistrationFailed", MessageBoxImage.Warning);
         }
 
-        // UI: retain a usable entry point without tray.
-        private void ShowInitialWindows(bool login)
-        {
-            OpenInitialNotes(login);
-            if (tray == null || storage.RecoveryBlocked) ShowSettings();
-        }
-
-        internal void OpenInitialNotes(bool login)
-        {
-            if (storage.RecoveryBlocked) return;
-            if (storage.IsFirstRun && Notes.Notes.Count == 0) Notes.Create(firstRun: true);
-            else if (!login || Notes.Notes.Count > 0) OpenNotes();
-        }
-
-        // EVT: dispatcher activation and display/session changes.
+        // EVT: route display, session and instance events to the UI dispatcher.
         private void SubscribeEvents()
         {
             SystemEvents.DisplaySettingsChanged += DisplayChanged;
             SystemEvents.PowerModeChanged += PowerChanged;
             SessionEnding += Ending;
             instance.Listen(() => Dispatcher.Invoke(new Action(OpenNotes)), log,
-            () => Dispatcher.BeginInvoke(new Action(ExitApplication)));
+                () => Dispatcher.BeginInvoke(new Action(ExitApplication)));
         }
 
-        // REC: explain protected storage.
-        private void ShowRecoveryStatus()
-        {
-            if (storage.RecoveryBlocked)
-            {
-                MessageBox.Show(Loc.Get("RecoveryBlocked"), Loc.Get("AppTitle"));
-                ShowSettings();
-                return;
-            }
-            if (storage.Recovered) MessageBox.Show(Loc.Get("Recovered"), Loc.Get("AppTitle"));
-        }
-
-        // SAVE: request only while editable.
-        public void RequestSave()
-        {
-            if (restoring || exiting) return;
-            if (autosave != null) autosave.Request();
-            saveErrorShown = false;
-        }
-
-        // SAVE: capture latest pending state.
-        public Task FlushAsync()
-        {
-            return autosave.FlushAsync();
-        }
-
-        // EXIT: retain an exit path if tray initialization failed.
-        private void SettingsClosing(object sender, System.ComponentModel.CancelEventArgs e)
-        {
-            if (exiting || tray != null) return;
-            e.Cancel = true;
-            Dispatcher.BeginInvoke(new Action(ExitApplication));
-        }
-
-        // UI: launch restores all saved notes, creating one only when there are none.
-        public void OpenNotes()
+        // UI: show the saved notes or the data recovery controls.
+        private void OpenNotes()
         {
             if (exiting || restoring) return;
-            if (storage.RecoveryBlocked)
-            {
-                ShowSettings();
-                return;
-            }
-            if (Notes.Notes.Count == 0)
-            {
-                Notes.Create();
-                return;
-            }
-            Notes.ShowAll();
+            if (session.RecoveryBlocked) ShowSettings();
+            else session.OpenNotes();
         }
 
-        // UI: explicit plus/tray command adds a note.
-        public void NewNote()
+        // UI: add a note using the saved defaults.
+        private void NewNote()
         {
             if (exiting || restoring) return;
-            if (storage.RecoveryBlocked)
-            {
-                ShowSettings();
-                return;
-            }
-            Notes.Create();
+            if (session.RecoveryBlocked) ShowSettings();
+            else session.NewNote();
         }
 
-        // UI: create settings once and wire fallback exit.
-        private void CreateSettings()
-        {
-            settings = new SettingsWindow(this);
-            settings.Closed += (s, e) => settings = null;
-            settings.Closing += SettingsClosing;
-        }
-
-        // UI: lazy settings activation.
-        public void ShowSettings()
+        // UI: activate the existing settings window or open it on demand.
+        private void ShowSettings()
         {
             if (exiting || restoring) return;
-            if (settings == null) CreateSettings();
+            if (settings == null)
+            {
+                settings = new SettingsWindow(this, session);
+                settings.Closed += (sender, args) => settings = null;
+                settings.Closing += SettingsClosing;
+            }
+            if (settings.WindowState == WindowState.Minimized) settings.WindowState = WindowState.Normal;
             settings.Show();
             settings.Activate();
         }
 
-        internal Task ExportBackupAsync(string path)
+        // EXIT: keep an exit path when the notification area is unavailable.
+        private void SettingsClosing(object sender, CancelEventArgs e)
         {
-            var snapshot = Notes.Snapshot();
-            return Task.Run(() => backups.Export(path, snapshot));
+            if (e.Cancel || exiting || tray != null) return;
+            e.Cancel = true;
+            Dispatcher.BeginInvoke(new Action(ExitApplication));
         }
 
-        internal Task<BackupDocument> ReadBackupAsync(string path)
+        // REC: freeze open editors while the application layer installs the backup.
+        internal async Task<bool> RestoreAsync(BackupDocument data)
         {
-            return Task.Run(() => backups.Import(path));
-        }
-
-        internal Task SaveSettingsAsync(Settings updated)
-        {
-            Utilities.Validation.Settings(updated);
-            StartupService.Apply(updated.startWithWindows);
-            Notes.Settings = updated;
-            RequestSave();
-            return FlushAsync();
-        }
-
-        // REC: apply validated restore transaction.
-        public async Task RestoreAsync(BackupDocument data)
-        {
-            if (restoring) return;
+            if (restoring || exiting) throw new InvalidOperationException("The app is busy.");
             restoring = true;
-            var windows = Windows.Cast<Window>().ToArray();
-            SetEnabled(windows, false);
+            var enabledWindows = FreezeWindows();
             try
             {
-                await FlushBeforeRestoreAsync();
-                await storage.RestoreAsync(data, Notes.Snapshot(), autosave.NextRevision());
-                autosave.ResetAfterRestore();
-                Notes.Settings = data.settings;
-                Notes.Load(data.notes.notes);
-                ApplyRestoredStartup(data.settings);
-                MessageBox.Show(Loc.Get("RestoreSuccess"), Loc.Get("AppTitle"));
+                return await session.RestoreAsync(data);
             }
             finally
             {
                 restoring = false;
-                SetEnabled(windows, true);
+                ResumeWindows(enabledWindows);
             }
         }
 
-        // A failed pre-restore save must not prevent recovery from a valid backup.
-        private async Task FlushBeforeRestoreAsync()
+        // UI: remember which windows can be enabled after the operation.
+        private Window[] FreezeWindows()
         {
-            try
+            var enabled = Windows.Cast<Window>().Where(window => window.IsEnabled).ToArray();
+            foreach (var window in enabled)
             {
-                await autosave.FlushAsync();
+                window.IsEnabled = false;
             }
-            catch (Exception error)
-            {
-                log.Write("pre-restore-flush", error);
-            }
+            return enabled;
         }
 
-        // Report registration failures independently of the completed data restore.
-        private void ApplyRestoredStartup(Settings restoredSettings)
-        {
-            try
-            {
-                StartupService.Apply(restoredSettings.startWithWindows);
-            }
-            catch (Exception error)
-            {
-                Report("startup-restore", error);
-            }
-        }
-
-        // UI: enable surviving windows after async work.
-        private static void SetEnabled(Window[] windows, bool enabled)
+        // UI: restore interaction for windows that survived the operation.
+        private void ResumeWindows(Window[] windows)
         {
             foreach (var window in windows)
             {
-                if (!window.IsLoaded) continue;
-                window.IsEnabled = enabled;
+                if (window.IsLoaded) window.IsEnabled = !(window is NoteWindow) || !session.RecoveryBlocked;
             }
         }
 
-        // ERR: log metadata and show localized error.
-        public void Report(string operation, Exception error)
+        // ERR: rate-limit save notices while preserving diagnostics.
+        private void SaveFailed(Exception error)
         {
-            log.Write(operation, error);
-            MessageBox.Show(Loc.Get("OperationError"), Loc.Get("AppTitle"), MessageBoxButton.OK, MessageBoxImage.Warning);
+            log.Write("autosave", error);
+            if (DateTime.UtcNow - lastSaveNotice < TimeSpan.FromSeconds(30)) return;
+            lastSaveNotice = DateTime.UtcNow;
+            Notify("SaveError", MessageBoxImage.Warning);
         }
 
-        // VER: metadata-only diagnostics; status is shown inline in settings.
-        internal void LogUpdateFailure(Exception error)
+        // ERR: record metadata for an operation that failed.
+        internal void LogFailure(string operation, Exception error)
         {
-            log.Write("update-check", error);
+            if (log != null) log.Write(operation, error);
         }
 
-        // DPI: queue live window repositioning.
+        // UI: surface a status through the tray or a dialog.
+        private void Notify(string key, MessageBoxImage image)
+        {
+            if (tray != null) tray.Notify(key, image == MessageBoxImage.Information);
+            else ShowMessage(key, image);
+        }
+
+        // UI: show a localized app message.
+        private static void ShowMessage(string key, MessageBoxImage image)
+        {
+            MessageBox.Show(Loc.Get(key), Loc.Get("AppTitle"), MessageBoxButton.OK, image);
+        }
+
+        // DPI: coalesce display changes before recalculating note placement.
         private void DisplayChanged(object sender, EventArgs e)
         {
-            Dispatcher.BeginInvoke(new Action(() =>
-            {
-                if (!exiting) noteWindows.RepositionAll();
-            }));
+            if (Interlocked.Exchange(ref repositionQueued, 1) != 0) return;
+            Dispatcher.BeginInvoke(new Action(RepositionNotes));
         }
 
-        // DPI: refresh after resume.
+        // DPI: update live notes on the dispatcher.
+        private void RepositionNotes()
+        {
+            Interlocked.Exchange(ref repositionQueued, 0);
+            if (!exiting && !restoring) noteWindows.RepositionAll();
+        }
+
+        // DPI: refresh monitor bounds after resume.
         private void PowerChanged(object sender, PowerModeChangedEventArgs e)
         {
             if (e.Mode == PowerModes.Resume) DisplayChanged(sender, e);
         }
 
-        // EXIT: flush final snapshot before shutdown.
-        public async void ExitApplication()
+        // EXIT: finish pending writes before destroying editors.
+        private async void ExitApplication()
         {
             if (exiting || restoring) return;
             exiting = true;
-            // Freeze editors so the final detached snapshot cannot miss new input.
-            SetEnabled(Windows.Cast<Window>().ToArray(), false);
+            var enabledWindows = FreezeWindows();
+            if (await CanCloseAsync())
+            {
+                Cleanup();
+                Shutdown();
+            }
+            else
+            {
+                exiting = false;
+                ResumeWindows(enabledWindows);
+            }
+        }
+
+        // EXIT: ask before leaving unsaved notes behind.
+        private async Task<bool> CanCloseAsync()
+        {
             try
             {
-                await autosave.FlushAsync();
+                await session.FlushAsync();
+                return true;
             }
             catch (Exception error)
             {
                 log.Write("shutdown-save", error);
-                if (MessageBox.Show(Loc.Get("ExitSaveError"), Loc.Get("AppTitle"), MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
-                {
-                    CancelExit();
-                    return;
-                }
-            }
-            Cleanup();
-            Shutdown();
-        }
-
-        // EXIT: resume editors after failed final save.
-        private void CancelExit()
-        {
-            exiting = false;
-            foreach (Window window in Windows)
-            {
-                window.IsEnabled = true;
+                return MessageBox.Show(Loc.Get("ExitSaveError"), Loc.Get("AppTitle"),
+                    MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes;
             }
         }
 
-        // EXIT: cancel session end if save fails.
+        // EXIT: keep the session open if a safe shutdown cannot finish.
         private void Ending(object sender, SessionEndingCancelEventArgs e)
         {
-            if (restoring)
+            if (restoring || session.SavingSettings)
             {
                 e.Cancel = true;
                 return;
             }
             try
             {
-                storage.SaveAsync(Notes.Snapshot(), autosave.NextRevision()).GetAwaiter().GetResult();
+                session.SaveForSessionEnd();
+                exiting = true;
+                Cleanup();
             }
             catch (Exception error)
             {
                 log.Write("session-save", error);
                 e.Cancel = true;
-                return;
             }
-            exiting = true;
-            Cleanup();
         }
 
-        // FREE: release process-level subscriptions.
+        // FREE: release active desktop resources on every shutdown path.
+        protected override void OnExit(ExitEventArgs e)
+        {
+            Cleanup();
+            base.OnExit(e);
+        }
+
+        // FREE: detach callbacks before releasing windows and the instance lock.
         private void Cleanup()
         {
+            if (cleanedUp) return;
+            cleanedUp = true;
             SystemEvents.DisplaySettingsChanged -= DisplayChanged;
             SystemEvents.PowerModeChanged -= PowerChanged;
             SessionEnding -= Ending;
-            if (autosave != null) autosave.Dispose();
-            if (Notes != null) Notes.Dispose();
-            if (tray != null) tray.Dispose();
-            tray = null;
-            if (instance != null) instance.Dispose();
-            instance = null;
-            // Storage gate may still be held only on startup failure; leave disposal to process exit in that case.
+            foreach (var resource in new IDisposable[] { session, noteWindows, tray, instance, StorageToRelease() })
+            {
+                if (resource != null) resource.Dispose();
+            }
+        }
+
+        // FREE: keep the gate valid for workers that may finish during shutdown.
+        private StorageService StorageToRelease()
+        {
+            return session == null || !session.IsWriting ? storage : null;
         }
     }
 }

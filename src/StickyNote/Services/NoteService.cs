@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Linq;
+using System.Windows.Threading;
 using StickyNote.Models;
 using StickyNote.Utilities;
 
@@ -10,33 +11,29 @@ namespace StickyNote.Services
 {
     public sealed class NoteService : IDisposable
     {
-        private readonly ObservableCollection<Note> _notes = new ObservableCollection<Note>();
-        public ObservableCollection<Note> Notes
-        {
-            get
-            {
-                return _notes;
-            }
-        }
+        private readonly List<Note> notes = new List<Note>();
+        public ReadOnlyCollection<Note> Notes { get; private set; }
 
         public event Action<Note, bool> ShowRequested;
         public event Action<Note> CloseRequested;
-        private readonly System.Windows.Threading.Dispatcher dispatcher = System.Windows.Threading.Dispatcher.CurrentDispatcher;
+        private readonly Dispatcher dispatcher = Dispatcher.CurrentDispatcher;
         private readonly Action changed;
-        public Settings Settings { get; set; }
-        // Track note state on the dispatcher. The presentation layer owns its windows.
+        public Settings Settings { get; internal set; }
+
+        // INIT: keep edits and snapshots on the owning dispatcher.
         public NoteService(Settings settings, Action changed)
         {
+            Notes = notes.AsReadOnly();
             Settings = settings;
             this.changed = changed;
         }
 
-        // Imported documents have already passed storage validation.
-        public void Load(IEnumerable<Note> notes)
+        // LOAD: replace tracked notes and open visible editors.
+        public void Load(IEnumerable<Note> incoming)
         {
             ReleaseNoteResources();
-            Notes.Clear();
-            foreach (var note in notes)
+            notes.Clear();
+            foreach (var note in incoming)
             {
                 Track(note);
             }
@@ -46,30 +43,19 @@ namespace StickyNote.Services
             }
         }
 
-        // EVT: publish property change.
+        // EDIT: timestamp the edit and request autosave.
         private void Changed(object sender, PropertyChangedEventArgs e)
         {
             ((Note)sender).updatedAt = DateTime.UtcNow.ToString("o");
             changed();
         }
 
-        // NOTE: new identity and defaults or duplicate.
-        public Note Create(Note original = null, bool firstRun = false)
+        // NOTE: create an independent note and request its editor.
+        public Note Create(Note original = null, Note anchor = null, Action<Note> position = null)
         {
-            var note = original != null ? original.Clone() : CreateDefaultNote();
-            note.id = Guid.NewGuid().ToString();
-            note.createdAt = note.updatedAt = DateTime.UtcNow.ToString("o");
-            if (firstRun)
-            {
-                var area = System.Windows.SystemParameters.WorkArea;
-                note.x = Math.Max(area.Left, area.Right - note.width - 16);
-                note.y = area.Top + 16;
-            }
-            if (original != null)
-            {
-                note.x += 24;
-                note.y += 24;
-            }
+            var note = original == null ? CreateDefaultNote() : Duplicate(original);
+            PlaceNear(note, anchor ?? original);
+            if (position != null) position(note);
             note.isVisible = true;
             Track(note);
             Show(note);
@@ -77,7 +63,24 @@ namespace StickyNote.Services
             return note;
         }
 
-        // Create a detached note using the user's current defaults.
+        // COPY: assign a fresh identity and timestamps for a duplicate.
+        private static Note Duplicate(Note original)
+        {
+            var note = original.Clone();
+            note.id = Guid.NewGuid().ToString();
+            note.createdAt = note.updatedAt = DateTime.UtcNow.ToString("o");
+            return note;
+        }
+
+        // RECT: stagger a new note beside the note that opened it.
+        private static void PlaceNear(Note note, Note anchor)
+        {
+            if (anchor == null) return;
+            note.x = anchor.x + 24;
+            note.y = anchor.y + 24;
+        }
+
+        // CFG: apply the current defaults to a new note.
         private Note CreateDefaultNote()
         {
             return new Note
@@ -92,13 +95,14 @@ namespace StickyNote.Services
             };
         }
 
-        // Track edits only after the note has entered the collection.
+        // EVT: subscribe to edits after adding the note.
         private void Track(Note note)
         {
-            Notes.Add(note);
+            notes.Add(note);
             note.PropertyChanged += Changed;
         }
 
+        // UI: let the presentation layer open the editor.
         private void RequestWindow(Note note, bool activate)
         {
             if (ShowRequested != null) ShowRequested(note, activate);
@@ -121,13 +125,13 @@ namespace StickyNote.Services
         // DEL: remove note after caller confirmation.
         public void Delete(Note note)
         {
-            Hide(note);
             note.PropertyChanged -= Changed;
-            Notes.Remove(note);
+            Hide(note);
+            notes.Remove(note);
             changed();
         }
 
-        // Restore all editors, transferring keyboard focus only once.
+        // UI: open all notes and focus the last editor.
         public void ShowAll()
         {
             for (int index = 0; index < Notes.Count; index++)
@@ -150,15 +154,23 @@ namespace StickyNote.Services
         // COPY: capture detached state on owner dispatcher.
         public BackupDocument Snapshot()
         {
-            dispatcher.VerifyAccess();
             return new BackupDocument
             {
-                notes = new NoteDocument
-                {
-                    notes = Notes.Select(n => n.Clone()).ToList()
-                },
+                notes = SnapshotNotes(),
                 settings = Settings.Clone()
             };
+        }
+
+        // COPY: detach note fields from the UI on the owner dispatcher.
+        internal NoteDocument SnapshotNotes()
+        {
+            dispatcher.VerifyAccess();
+            var copies = new List<Note>(notes.Count);
+            foreach (var note in notes)
+            {
+                copies.Add(note.Clone());
+            }
+            return new NoteDocument { notes = copies };
         }
 
         // FREE: release owned resources.
@@ -167,7 +179,7 @@ namespace StickyNote.Services
             ReleaseNoteResources();
         }
 
-        // Release live windows and subscriptions before a reload or final disposal.
+        // FREE: detach edits and close editors before reloading or disposal.
         private void ReleaseNoteResources()
         {
             foreach (var note in Notes)

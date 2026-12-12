@@ -1,81 +1,83 @@
 <?xml version="1.0" encoding="utf-8"?>
 <root>
-<resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
-<resheader name="version"><value>2.0</value></resheader>
-<resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms</value></resheader>
-<resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms</value></resheader>
-<data name="AppTitle" xml:space="preserve"><value>Windows Stricky</value></data>
-<data name="NewNote" xml:space="preserve"><value>새 메모</value></data>
-<data name="Hide" xml:space="preserve"><value>숨기기</value></data>
-<data name="Show" xml:space="preserve"><value>표시</value></data>
-<data name="Options" xml:space="preserve"><value>메모 옵션</value></data>
-<data name="Title" xml:space="preserve"><value>제목</value></data>
-<data name="Content" xml:space="preserve"><value>메모 내용</value></data>
-<data name="Manager" xml:space="preserve"><value>메모 관리</value></data>
-<data name="Settings" xml:space="preserve"><value>환경설정</value></data>
-<data name="Search" xml:space="preserve"><value>제목과 본문 검색</value></data>
-<data name="Delete" xml:space="preserve"><value>삭제</value></data>
-<data name="DeleteConfirm" xml:space="preserve"><value>이 메모를 삭제할까요? 삭제한 메모는 되돌릴 수 없습니다.</value></data>
-<data name="Duplicate" xml:space="preserve"><value>메모 복제</value></data>
-<data name="Background" xml:space="preserve"><value>배경색</value></data>
-<data name="Foreground" xml:space="preserve"><value>글자색</value></data>
-<data name="FontSize" xml:space="preserve"><value>글자 크기</value></data>
-<data name="Opacity" xml:space="preserve"><value>불투명도</value></data>
-<data name="Mode" xml:space="preserve"><value>표시 모드</value></data>
-<data name="desktop" xml:space="preserve"><value>바탕화면에 고정</value></data>
-<data name="normal" xml:space="preserve"><value>일반 창</value></data>
-<data name="topmost" xml:space="preserve"><value>항상 위</value></data>
-<data name="Fallback" xml:space="preserve"><value>바탕화면 연결 실패</value></data>
-<data name="Color0" xml:space="preserve"><value>노란색</value></data>
-<data name="Color1" xml:space="preserve"><value>초록색</value></data>
-<data name="Color2" xml:space="preserve"><value>파란색</value></data>
-<data name="Color3" xml:space="preserve"><value>분홍색</value></data>
-<data name="Color4" xml:space="preserve"><value>보라색</value></data>
-<data name="Color5" xml:space="preserve"><value>흰색</value></data>
-<data name="Color6" xml:space="preserve"><value>회색</value></data>
-<data name="Custom" xml:space="preserve"><value>직접 입력</value></data>
-<data name="Invalid" xml:space="preserve"><value>입력값이 올바르지 않습니다.</value></data>
-<data name="Save" xml:space="preserve"><value>저장</value></data>
-<data name="ShowAll" xml:space="preserve"><value>모든 메모 열기</value></data>
-<data name="HideAll" xml:space="preserve"><value>모두 숨기기</value></data>
-<data name="Startup" xml:space="preserve"><value>Windows 시작 시 자동 실행</value></data>
-<data name="Export" xml:space="preserve"><value>백업 내보내기</value></data>
-<data name="Restore" xml:space="preserve"><value>백업에서 복원</value></data>
-<data name="Success" xml:space="preserve"><value>백업 파일을 저장했습니다.</value></data>
-<data name="RestoreConfirm" xml:space="preserve"><value>현재 메모와 설정을 이 백업으로 교체할까요? 교체하기 전에 현재 데이터를 백업합니다.</value></data>
-<data name="RestoreSuccess" xml:space="preserve"><value>복원이 완료되었습니다.</value></data>
-<data name="Exit" xml:space="preserve"><value>종료</value></data>
-<data name="SaveError" xml:space="preserve"><value>메모를 저장하지 못했습니다. 공간과 권한을 확인하고 백업을 내보내세요.</value></data>
-<data name="InstanceUnavailable" xml:space="preserve"><value>실행 중인 앱에 연결하지 못했습니다. 잠시 후 다시 시도하세요.</value></data>
-<data name="RecoveryBlocked" xml:space="preserve"><value>데이터와 정상 백업을 읽을 수 없어 자동 저장을 중단했습니다. 원본은 보존되었습니다. 환경설정에서 정상 백업을 복원하세요.</value></data>
-<data name="Recovered" xml:space="preserve"><value>이전 정상본에서 데이터를 복구했습니다. 손상 원본은 보존했습니다.</value></data>
-<data name="StartupError" xml:space="preserve"><value>시작하지 못했습니다. 로컬 데이터 폴더의 접근 권한과 로그를 확인하세요.</value></data>
-<data name="OperationError" xml:space="preserve"><value>작업을 완료하지 못했습니다. 입력값, 파일 권한 및 저장 공간을 확인하세요.</value></data>
-<data name="ExitSaveError" xml:space="preserve"><value>최근 변경 사항을 저장하지 못했습니다. 저장하지 않고 종료할까요?</value></data>
-<data name="ChooseColor" xml:space="preserve"><value>색상 선택</value></data>
-<data name="Cancel" xml:space="preserve"><value>취소</value></data>
-<data name="Red" xml:space="preserve"><value>빨강 (R)</value></data>
-<data name="Green" xml:space="preserve"><value>초록 (G)</value></data>
-<data name="Blue" xml:space="preserve"><value>파랑 (B)</value></data>
-<data name="Version" xml:space="preserve"><value>앱 버전</value></data>
-<data name="CheckUpdates" xml:space="preserve"><value>업데이트 확인</value></data>
-<data name="CheckingUpdates" xml:space="preserve"><value>새 버전을 확인하고 있습니다…</value></data>
-<data name="LatestVersion" xml:space="preserve"><value>최신 버전입니다.</value></data>
-<data name="UpdateAvailable" xml:space="preserve"><value>버전 {0} 업데이트가 있습니다.</value></data>
-<data name="UpdateFailed" xml:space="preserve"><value>업데이트를 확인하지 못했습니다. 인터넷 연결을 확인해 주세요.</value></data>
-<data name="OpenDownloads" xml:space="preserve"><value>다운로드 페이지 열기</value></data>
-<data name="FontFamily" xml:space="preserve"><value>글꼴</value></data>
-<data name="FontSample" xml:space="preserve"><value>가나다 한글 메모
-Windows Stricky 123</value></data>
-<data name="Palette" xml:space="preserve"><value>기본 색상</value></data>
-<data name="Hue" xml:space="preserve"><value>색조</value></data>
-<data name="ColorDragHint" xml:space="preserve"><value>색상표에서 클릭하거나 드래그해 선택하세요.</value></data>
-<data name="EditTitleHint" xml:space="preserve"><value>끌어서 이동 · 두 번 클릭하여 제목 편집</value></data>
-<data name="StartupMissing" xml:space="preserve"><value>현재 자동 실행 등록이 해제되어 있습니다.</value></data>
-<data name="ResetDefaults" xml:space="preserve"><value>기본 설정으로 되돌리기</value></data>
-<data name="StartupRegistrationFailed" xml:space="preserve"><value>자동 실행 설정을 확인하지 못했습니다. Windows 시작 앱에서 등록 상태를 확인하세요.</value></data>
-<data name="StartupRegistered" xml:space="preserve"><value>현재 자동 실행이 등록되어 있습니다.</value></data>
-<data name="RestoreSize" xml:space="preserve"><value>원래 크기로 복원</value></data>
-<data name="NoteDefaults" xml:space="preserve"><value>새 메모 기본 설정</value></data>
-<data name="Backup" xml:space="preserve"><value>백업 및 복원</value></data>
+    <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+    <resheader name="version"><value>2.0</value></resheader>
+    <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms</value></resheader>
+    <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms</value></resheader>
+    <data name="AppTitle" xml:space="preserve"><value>Windows Stricky</value></data>
+    <data name="NewNote" xml:space="preserve"><value>새 메모</value></data>
+    <data name="UntitledNote" xml:space="preserve"><value>제목 없는 메모</value></data>
+    <data name="Options" xml:space="preserve"><value>메모 메뉴</value></data>
+    <data name="Title" xml:space="preserve"><value>메모 제목</value></data>
+    <data name="Content" xml:space="preserve"><value>메모 내용</value></data>
+    <data name="EditTitleHint" xml:space="preserve"><value>끌어서 이동 · 두 번 클릭 또는 F2로 제목 편집</value></data>
+    <data name="Settings" xml:space="preserve"><value>환경설정</value></data>
+    <data name="Delete" xml:space="preserve"><value>메모 삭제</value></data>
+    <data name="DeleteConfirm" xml:space="preserve"><value>이 메모를 삭제할까요? 삭제한 메모는 되돌릴 수 없습니다.</value></data>
+    <data name="Duplicate" xml:space="preserve"><value>메모 복제</value></data>
+    <data name="RestoreSize" xml:space="preserve"><value>원래 크기로 복원</value></data>
+    <data name="Background" xml:space="preserve"><value>배경색</value></data>
+    <data name="Foreground" xml:space="preserve"><value>글자색</value></data>
+    <data name="FontFamily" xml:space="preserve"><value>글꼴</value></data>
+    <data name="FontSize" xml:space="preserve"><value>글자 크기</value></data>
+    <data name="Opacity" xml:space="preserve"><value>불투명도</value></data>
+    <data name="Mode" xml:space="preserve"><value>표시 모드</value></data>
+    <data name="desktop" xml:space="preserve"><value>바탕화면에 고정</value></data>
+    <data name="normal" xml:space="preserve"><value>일반 창</value></data>
+    <data name="topmost" xml:space="preserve"><value>항상 위</value></data>
+    <data name="DesktopFallback" xml:space="preserve"><value>바탕화면에 연결할 수 없어 일반 창으로 표시 중입니다.</value></data>
+    <data name="ShowAll" xml:space="preserve"><value>모든 메모 열기</value></data>
+    <data name="Exit" xml:space="preserve"><value>앱 종료</value></data>
+    <data name="Save" xml:space="preserve"><value>저장</value></data>
+    <data name="Apply" xml:space="preserve"><value>적용</value></data>
+    <data name="Cancel" xml:space="preserve"><value>취소</value></data>
+    <data name="Close" xml:space="preserve"><value>닫기</value></data>
+    <data name="ResetDefaults" xml:space="preserve"><value>기본값 복원</value></data>
+    <data name="Startup" xml:space="preserve"><value>Windows 시작 시 자동 실행</value></data>
+    <data name="StartupMissing" xml:space="preserve"><value>Windows에 자동 실행이 등록되어 있지 않습니다.</value></data>
+    <data name="StartupRegistered" xml:space="preserve"><value>Windows에 자동 실행이 아직 등록되어 있습니다.</value></data>
+    <data name="StartupRegistrationFailed" xml:space="preserve"><value>Windows 자동 실행 등록을 확인하거나 변경하지 못했습니다.</value></data>
+    <data name="SettingsStartupWarning" xml:space="preserve"><value>설정을 저장했지만 Windows 자동 실행 등록을 변경하지 못했습니다.</value></data>
+    <data name="SavingSettings" xml:space="preserve"><value>설정을 저장하는 중…</value></data>
+    <data name="SettingsSaveError" xml:space="preserve"><value>설정을 저장하지 못했습니다. 저장 공간과 폴더 접근 권한을 확인해 주세요.</value></data>
+    <data name="NoteDefaults" xml:space="preserve"><value>새 메모 기본 설정</value></data>
+    <data name="Backup" xml:space="preserve"><value>백업 및 복원</value></data>
+    <data name="JsonFiles" xml:space="preserve"><value>JSON 파일 (*.json)|*.json</value></data>
+    <data name="Export" xml:space="preserve"><value>백업 내보내기</value></data>
+    <data name="ExportingBackup" xml:space="preserve"><value>백업을 저장하는 중…</value></data>
+    <data name="BackupSaved" xml:space="preserve"><value>백업 파일을 저장했습니다.</value></data>
+    <data name="BackupExportError" xml:space="preserve"><value>백업을 저장하지 못했습니다. 다른 폴더를 선택하거나 저장 공간을 확인해 주세요.</value></data>
+    <data name="Restore" xml:space="preserve"><value>백업에서 복원</value></data>
+    <data name="ReadingBackup" xml:space="preserve"><value>백업 파일을 확인하는 중…</value></data>
+    <data name="RestoreConfirm" xml:space="preserve"><value>현재 메모와 설정을 선택한 백업으로 바꿀까요? 복원하기 전에 현재 데이터를 별도로 백업합니다.</value></data>
+    <data name="RestoringBackup" xml:space="preserve"><value>메모와 설정을 복원하는 중…</value></data>
+    <data name="RestoreSuccess" xml:space="preserve"><value>메모와 설정을 복원했습니다.</value></data>
+    <data name="RestoreStartupWarning" xml:space="preserve"><value>메모와 설정을 복원했지만 Windows 자동 실행 등록을 변경하지 못했습니다.</value></data>
+    <data name="UnsupportedBackup" xml:space="preserve"><value>이 버전의 앱에서 열 수 없는 백업입니다. 백업을 만든 버전이나 더 최신 버전에서 열어 주세요.</value></data>
+    <data name="InvalidBackup" xml:space="preserve"><value>백업 파일이 손상되었거나 형식이 올바르지 않습니다. 다른 백업을 선택해 주세요.</value></data>
+    <data name="BackupRestoreError" xml:space="preserve"><value>백업을 복원하지 못했습니다. 파일에 접근할 수 있는지, 저장 공간이 충분한지 확인해 주세요.</value></data>
+    <data name="RecoveryBlocked" xml:space="preserve"><value>데이터를 안전하게 읽지 못해 저장을 중단했습니다. 원본 파일은 보존되어 있습니다. 사용할 백업을 선택해 복원하세요.</value></data>
+    <data name="Recovered" xml:space="preserve"><value>이전 정상본에서 데이터를 복구했습니다. 손상된 파일은 보존했습니다.</value></data>
+    <data name="SaveError" xml:space="preserve"><value>메모를 저장하지 못했습니다. 환경설정에서 백업을 내보낼 수 있습니다.</value></data>
+    <data name="ExitSaveError" xml:space="preserve"><value>최근 변경 사항을 저장하지 못했습니다. 저장하지 않고 종료할까요?</value></data>
+    <data name="InstanceUnavailable" xml:space="preserve"><value>실행 중인 앱에 연결하지 못했습니다. 잠시 후 다시 시도해 주세요.</value></data>
+    <data name="StartupError" xml:space="preserve"><value>앱을 시작하지 못했습니다. 데이터 폴더의 접근 권한을 확인해 주세요.</value></data>
+    <data name="ChooseColor" xml:space="preserve"><value>색상 선택</value></data>
+    <data name="ResetColor" xml:space="preserve"><value>색상 초기화</value></data>
+    <data name="Hue" xml:space="preserve"><value>색조</value></data>
+    <data name="Palette" xml:space="preserve"><value>기본 색상</value></data>
+    <data name="Red" xml:space="preserve"><value>빨강 (R)</value></data>
+    <data name="Green" xml:space="preserve"><value>초록 (G)</value></data>
+    <data name="Blue" xml:space="preserve"><value>파랑 (B)</value></data>
+    <data name="FontSample" xml:space="preserve"><value>가나다라마바사
+Sample note 123</value></data>
+    <data name="MissingFont" xml:space="preserve"><value>이 PC에 글꼴이 없어 시스템 글꼴로 미리 봅니다.</value></data>
+    <data name="Version" xml:space="preserve"><value>앱 버전</value></data>
+    <data name="CheckUpdates" xml:space="preserve"><value>업데이트 확인</value></data>
+    <data name="CheckingUpdates" xml:space="preserve"><value>새 버전을 확인하는 중…</value></data>
+    <data name="LatestVersion" xml:space="preserve"><value>최신 버전을 사용하고 있습니다.</value></data>
+    <data name="UpdateAvailable" xml:space="preserve"><value>버전 {0}을 다운로드할 수 있습니다.</value></data>
+    <data name="UpdateFailed" xml:space="preserve"><value>업데이트를 확인하지 못했습니다. 인터넷 연결을 확인해 주세요.</value></data>
+    <data name="OpenDownloads" xml:space="preserve"><value>다운로드 페이지 열기</value></data>
+    <data name="DownloadsError" xml:space="preserve"><value>다운로드 페이지를 열지 못했습니다.</value></data>
 </root>

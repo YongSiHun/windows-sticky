@@ -1,13 +1,15 @@
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
 
 namespace StickyNote.Models
 {
-    public class Observable : INotifyPropertyChanged
+    public abstract class Observable : INotifyPropertyChanged
     {
         public event PropertyChangedEventHandler PropertyChanged;
-        // Note fields are values or immutable strings. Copies must not notify the live editor.
+
+        // COPY: detach field values from the live editor.
         protected Observable DetachedCopy()
         {
             var copy = (Observable)MemberwiseClone();
@@ -15,404 +17,140 @@ namespace StickyNote.Models
             return copy;
         }
 
-        // SET: notify only on change.
-        protected bool Set<T>(ref T field, T value, [CallerMemberName] string name = null)
+        // SET: notify observers only when the value changes.
+        protected void Set<T>(ref T field, T value, [CallerMemberName] string name = null)
         {
-            if (Equals(field, value)) return false;
+            if (EqualityComparer<T>.Default.Equals(field, value)) return;
             field = value;
             Changed(name);
-            return true;
         }
 
-        // EVT: publish property change.
+        // EVT: notify the owning editor and persistence service.
         protected void Changed(string name)
         {
-            if (PropertyChanged != null) PropertyChanged(this, new PropertyChangedEventArgs(name));
+            var notify = PropertyChanged;
+            if (notify != null) notify(this, new PropertyChangedEventArgs(name));
         }
     }
 
-    // Lowercase properties deliberately match the portable JSON schema.
+    // Public property names match the portable JSON schema.
     public sealed class Note : Observable
     {
-        private string _id = Guid.NewGuid().ToString();
-        public string id
-        {
-            get
-            {
-                return _id;
-            }
-            set
-            {
-                _id = value;
-            }
-        }
-
-        private string _title = "", _content = "", _background = "#FFF2AD", _foreground = "#333333", _mode = "desktop";
-        private double _font = 14, _opacity = 1, _x = 100, _y = 100, _width = 280, _height = 300;
-        private string _fontFamily = "Segoe UI";
-        public string fontFamily
-        {
-            get
-            {
-                return _fontFamily;
-            }
-            set
-            {
-                Set(ref _fontFamily, value);
-            }
-        }
-
+        private string _title = "", _content = "";
+        private string _background = Settings.DefaultBackground;
+        private string _foreground = Settings.DefaultForeground;
+        private string _mode = Settings.DefaultMode;
+        private string _fontFamily = Settings.DefaultFontFamily;
+        private double _font = Settings.DefaultFontSize, _opacity = 1;
+        private double _x = 100, _y = 100, _width = 280, _height = 300;
         private bool _visible = true;
+
+        public string id { get; set; }
+        public string monitorDeviceName { get; set; }
+        public string createdAt { get; set; }
+        public string updatedAt { get; set; }
+
+        // INIT: provide an identity and UTC timestamps for a new note.
+        public Note()
+        {
+            id = Guid.NewGuid().ToString();
+            createdAt = updatedAt = DateTime.UtcNow.ToString("o");
+        }
+
         public string title
         {
-            get
-            {
-                return _title;
-            }
-            set
-            {
-                Set(ref _title, value);
-            }
+            get { return _title; }
+            set { Set(ref _title, value); }
         }
 
         public string content
         {
-            get
-            {
-                return _content;
-            }
-            set
-            {
-                Set(ref _content, value);
-            }
+            get { return _content; }
+            set { Set(ref _content, value); }
         }
 
         public string backgroundColor
         {
-            get
-            {
-                return _background;
-            }
-            set
-            {
-                Set(ref _background, value);
-            }
+            get { return _background; }
+            set { Set(ref _background, value); }
         }
 
         public string foregroundColor
         {
-            get
-            {
-                return _foreground;
-            }
-            set
-            {
-                Set(ref _foreground, value);
-            }
+            get { return _foreground; }
+            set { Set(ref _foreground, value); }
+        }
+
+        public string fontFamily
+        {
+            get { return _fontFamily; }
+            set { Set(ref _fontFamily, value); }
         }
 
         public double fontSize
         {
-            get
-            {
-                return _font;
-            }
-            set
-            {
-                Set(ref _font, value);
-            }
+            get { return _font; }
+            set { Set(ref _font, value); }
         }
 
         public double opacity
         {
-            get
-            {
-                return _opacity;
-            }
-            set
-            {
-                Set(ref _opacity, value);
-            }
+            get { return _opacity; }
+            set { Set(ref _opacity, value); }
         }
 
         public double x
         {
-            get
-            {
-                return _x;
-            }
-            set
-            {
-                Set(ref _x, value);
-            }
+            get { return _x; }
+            set { Set(ref _x, value); }
         }
 
         public double y
         {
-            get
-            {
-                return _y;
-            }
-            set
-            {
-                Set(ref _y, value);
-            }
+            get { return _y; }
+            set { Set(ref _y, value); }
         }
 
         public double width
         {
-            get
-            {
-                return _width;
-            }
-            set
-            {
-                Set(ref _width, value);
-            }
+            get { return _width; }
+            set { Set(ref _width, value); }
         }
 
         public double height
         {
-            get
-            {
-                return _height;
-            }
-            set
-            {
-                Set(ref _height, value);
-            }
+            get { return _height; }
+            set { Set(ref _height, value); }
         }
 
         public string displayMode
         {
-            get
-            {
-                return _mode;
-            }
-            set
-            {
-                Set(ref _mode, value);
-            }
+            get { return _mode; }
+            set { Set(ref _mode, value); }
         }
 
         public bool isVisible
         {
-            get
-            {
-                return _visible;
-            }
-            set
-            {
-                Set(ref _visible, value);
-            }
+            get { return _visible; }
+            set { Set(ref _visible, value); }
         }
 
-        public string monitorDeviceName { get; set; }
-        private string _createdAt = DateTime.UtcNow.ToString("o");
-        public string createdAt
+        // RECT: record a window move or resize as one edit.
+        internal void SetBounds(double left, double top, double width, double height, string monitor)
         {
-            get
-            {
-                return _createdAt;
-            }
-            set
-            {
-                _createdAt = value;
-            }
+            if (_x == left && _y == top && _width == width && _height == height && monitorDeviceName == monitor) return;
+            _x = left;
+            _y = top;
+            _width = width;
+            _height = height;
+            monitorDeviceName = monitor;
+            Changed("Bounds");
         }
 
-        private string _updatedAt = DateTime.UtcNow.ToString("o");
-        public string updatedAt
-        {
-            get
-            {
-                return _updatedAt;
-            }
-            set
-            {
-                _updatedAt = value;
-            }
-        }
-
-        // COPY: detached data; no event subscribers.
+        // COPY: create an independent snapshot for the data layer.
         public Note Clone()
         {
             return (Note)DetachedCopy();
         }
-    }
-
-    public sealed class NoteDocument
-    {
-        private int _schemaVersion = 1;
-        public int schemaVersion
-        {
-            get
-            {
-                return _schemaVersion;
-            }
-            set
-            {
-                _schemaVersion = value;
-            }
-        }
-
-        private System.Collections.Generic.List<Note> _notes = new System.Collections.Generic.List<Note>();
-        public System.Collections.Generic.List<Note> notes
-        {
-            get
-            {
-                return _notes;
-            }
-            set
-            {
-                _notes = value;
-            }
-        }
-    }
-
-    public sealed class Settings
-    {
-        // Settings contain only values and immutable strings in schema v1.
-        public Settings Clone()
-        {
-            return (Settings)MemberwiseClone();
-        }
-
-        // Retained for compatibility; no longer used to overwrite saved display modes.
-        public bool normalModeDefaultApplied { get; set; }
-        private int _schemaVersion = 1;
-        public int schemaVersion
-        {
-            get
-            {
-                return _schemaVersion;
-            }
-            set
-            {
-                _schemaVersion = value;
-            }
-        }
-
-        private bool _startWithWindows = true;
-        public bool startWithWindows
-        {
-            get
-            {
-                return _startWithWindows;
-            }
-            set
-            {
-                _startWithWindows = value;
-            }
-        }
-
-        private string _backgroundColor = "#FFF2AD";
-        public string backgroundColor
-        {
-            get
-            {
-                return _backgroundColor;
-            }
-            set
-            {
-                _backgroundColor = value;
-            }
-        }
-
-        private string _foregroundColor = "#333333";
-        public string foregroundColor
-        {
-            get
-            {
-                return _foregroundColor;
-            }
-            set
-            {
-                _foregroundColor = value;
-            }
-        }
-
-        private double _fontSize = 14;
-        private string _fontFamily = "Segoe UI";
-        public string fontFamily
-        {
-            get
-            {
-                return _fontFamily;
-            }
-            set
-            {
-                _fontFamily = value;
-            }
-        }
-
-        public double fontSize
-        {
-            get
-            {
-                return _fontSize;
-            }
-            set
-            {
-                _fontSize = value;
-            }
-        }
-
-        private double _opacity = 1;
-        public double opacity
-        {
-            get
-            {
-                return _opacity;
-            }
-            set
-            {
-                _opacity = value;
-            }
-        }
-
-        private string _displayMode = "desktop";
-        public string displayMode
-        {
-            get
-            {
-                return _displayMode;
-            }
-            set
-            {
-                _displayMode = value;
-            }
-        }
-
-        private string _language = "ko";
-        public string language
-        {
-            get
-            {
-                return _language;
-            }
-            set
-            {
-                _language = value;
-            }
-        }
-    }
-    public sealed class BackupDocument
-    {
-        private int _schemaVersion = 1;
-        public int schemaVersion
-        {
-            get
-            {
-                return _schemaVersion;
-            }
-            set
-            {
-                _schemaVersion = value;
-            }
-        }
-
-        public NoteDocument notes { get; set; }
-        public Settings settings { get; set; }
     }
 }

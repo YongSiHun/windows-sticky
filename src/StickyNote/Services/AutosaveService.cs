@@ -9,15 +9,19 @@ namespace StickyNote.Services
     // All public calls are dispatcher-affine. Background storage receives detached snapshots only.
     public sealed class AutosaveService : IDisposable
     {
+        private static readonly Task Completed = Task.FromResult(0);
         private readonly DispatcherTimer timer;
-        private readonly Func<BackupDocument> snapshot;
+        private readonly Func<NoteDocument> snapshot;
         private readonly StorageService storage;
         private readonly Action<Exception> failed;
         private long revision;
         private bool dirty;
-        private Task pending = Task.FromResult(0);
-        // Bind dispatcher snapshots to a debounced, serialized storage writer.
-        public AutosaveService(StorageService storage, Func<BackupDocument> snapshot, Action<Exception> failed, int delay = 500)
+        private Task pending = Completed;
+        internal bool HasChanges { get { return dirty || IsWriting; } }
+        internal bool IsWriting { get { return !pending.IsCompleted; } }
+
+        // INIT: debounce dispatcher snapshots for the notes writer.
+        public AutosaveService(StorageService storage, Func<NoteDocument> snapshot, Action<Exception> failed, int delay = 500)
         {
             this.storage = storage;
             this.snapshot = snapshot;
@@ -42,6 +46,7 @@ namespace StickyNote.Services
         private async void Tick(object sender, EventArgs e)
         {
             timer.Stop();
+            if (IsWriting) return;
             try
             {
                 await FlushAsync();
@@ -52,24 +57,28 @@ namespace StickyNote.Services
             }
         }
 
-        // SAVE: capture latest pending state.
+        // SAVE: share the in-flight writer and drain any due changes.
         public Task FlushAsync()
         {
             timer.Stop();
-            if (!dirty) return pending;
-            var captured = revision;
-            var data = snapshot();
-            dirty = false;
-            pending = Save(data, captured);
+            if (IsWriting) return pending;
+            if (!dirty) return Completed;
+            pending = SaveAsync();
             return pending;
         }
 
-        // SAVE: retain dirty state after failure.
-        private async Task Save(BackupDocument data, long captured)
+        // SAVE: capture one snapshot at a time and keep changes after a failure.
+        private async Task SaveAsync()
         {
             try
             {
-                await storage.SaveAsync(data, captured);
+                while (dirty && !timer.IsEnabled)
+                {
+                    var captured = revision;
+                    var data = snapshot();
+                    dirty = false;
+                    await storage.SaveNotesAsync(data, captured);
+                }
             }
             catch
             {

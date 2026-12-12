@@ -1,6 +1,9 @@
 using System;
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.IO;
+using System.Linq;
 using System.Windows;
-using System.Windows.Controls;
 using System.Windows.Media;
 using Microsoft.Win32;
 using StickyNote.Models;
@@ -12,92 +15,83 @@ namespace StickyNote.Views
     public partial class SettingsWindow : Window
     {
         private readonly App app;
+        private readonly NoteApplicationService session;
         private string backgroundColor, foregroundColor, fontFamily;
-        // Load editable defaults and registration status without changing saved data.
-        public SettingsWindow(App app)
+        private bool busy;
+
+        // INIT: load staged defaults and the current recovery status.
+        internal SettingsWindow(App app, NoteApplicationService session)
         {
             this.app = app;
+            this.session = session;
             InitializeComponent();
-            InitializeLabels();
-            LoadDefaults(app.Notes.Settings);
-            RefreshStartupStatus();
+            Height = Math.Max(MinHeight, Math.Min(Height, SystemParameters.WorkArea.Height - 24));
+            Width = Math.Max(MinWidth, Math.Min(Width, SystemParameters.WorkArea.Width - 24));
+            VersionValue.Text = UpdateService.Current.ToString(3);
+            ModeChoice.ItemsSource = Validation.Modes.Select(mode => new KeyValuePair<string, string>(mode, Loc.Get(mode))).ToArray();
+            LoadDefaults(session.Notes.Settings);
+            RefreshRecovery();
+            if (!session.RecoveryBlocked) RefreshStartupStatus();
         }
 
-        // Localize controls once; staged values are populated separately.
-        private void InitializeLabels()
-        {
-            Title = Loc.Get("Settings");
-            Startup.Content = Loc.Get("Startup");
-            ResetButton.Content = Loc.Get("ResetDefaults");
-            BackgroundLabel.Text = Loc.Get("Background");
-            ForegroundLabel.Text = Loc.Get("Foreground");
-            FontLabel.Text = Loc.Get("FontSize");
-            OpacityLabel.Text = Loc.Get("Opacity");
-            ModeLabel.Text = Loc.Get("Mode");
-            DefaultsHeading.Text = Loc.Get("NoteDefaults");
-            BackupHeading.Text = Loc.Get("Backup");
-            CancelButton.Content = Loc.Get("Cancel");
-            ExportButton.Content = Loc.Get("Export");
-            RestoreButton.Content = Loc.Get("Restore");
-            SaveButton.Content = Loc.Get("Save");
-            FontFamilyLabel.Text = Loc.Get("FontFamily");
-            VersionLabel.Text = Loc.Get("Version");
-            VersionValue.Text = typeof(App).Assembly.GetName().Version.ToString(3);
-            UpdateButton.Content = Loc.Get("CheckUpdates");
-            DownloadsButton.Content = Loc.Get("OpenDownloads");
-            foreach (var mode in new[] { "desktop", "normal", "topmost" })
-            {
-                ModeChoice.Items.Add(new ComboBoxItem
-                {
-                    Content = Loc.Get(mode),
-                    Tag = mode
-                });
-            }
-        }
-
-        // Registration can fail independently of loading the editable settings.
+        // START: explain a saved preference that differs from Windows registration.
         private void RefreshStartupStatus()
         {
+            string status = null;
             try
             {
-                bool registered = StartupService.IsRegistered();
-                StartupStatus.Visibility = registered == app.Notes.Settings.startWithWindows ? Visibility.Collapsed : Visibility.Visible;
-                StartupStatus.Text = Loc.Get(registered ? "StartupRegistered" : "StartupMissing");
+                var registered = StartupService.IsRegistered();
+                if (registered != session.Notes.Settings.startWithWindows)
+                    status = Loc.Get(registered ? "StartupRegistered" : "StartupMissing");
             }
-            catch
+            catch (Exception error)
             {
-                StartupStatus.Text = Loc.Get("StartupRegistrationFailed");
+                app.LogFailure("startup-status", error);
+                status = Loc.Get("StartupRegistrationFailed");
             }
+            StartupStatus.Text = status;
+            StartupStatus.Visibility = status == null ? Visibility.Collapsed : Visibility.Visible;
         }
 
-        // Stage defaults without changing saved settings or existing notes.
+        // REC: reserve the settings window for recovery while writes are blocked.
+        private void RefreshRecovery()
+        {
+            var blocked = session.RecoveryBlocked;
+            RecoveryNotice.Visibility = blocked ? Visibility.Visible : Visibility.Collapsed;
+            var editable = blocked ? Visibility.Collapsed : Visibility.Visible;
+            EditableSettings.Visibility = editable;
+            ExportButton.Visibility = editable;
+            SaveButton.Visibility = editable;
+            ResetButton.Visibility = editable;
+            CancelButton.Content = Loc.Get(blocked ? "Close" : "Cancel");
+        }
+
+        // CFG: populate the controls without changing the saved defaults.
         private void LoadDefaults(Settings defaults)
         {
             Startup.IsChecked = defaults.startWithWindows;
-            backgroundColor = defaults.backgroundColor;
-            foregroundColor = defaults.foregroundColor;
-            fontFamily = defaults.fontFamily;
-            FontFamilyButton.Content = fontFamily;
+            SetBackground(defaults.backgroundColor);
+            SetForeground(defaults.foregroundColor);
+            SetFont(defaults.fontFamily);
             FontInput.Value = defaults.fontSize;
             OpacityInput.Value = defaults.opacity;
-            ModeChoice.SelectedIndex = Array.IndexOf(new[] { "desktop", "normal", "topmost" }, defaults.displayMode);
-            RefreshColors();
+            ModeChoice.SelectedValue = defaults.displayMode;
         }
 
-        // VER: check on demand; never block editing with network I/O.
+        // VER: retrieve the latest version off the UI thread.
         private async void CheckUpdatesClick(object sender, RoutedEventArgs e)
         {
             UpdateButton.IsEnabled = false;
             DownloadsButton.Visibility = Visibility.Collapsed;
+            UpdateStatus.Visibility = Visibility.Visible;
             UpdateStatus.Text = Loc.Get("CheckingUpdates");
             try
             {
-                var latest = await UpdateService.CheckAsync();
-                ShowUpdateResult(latest);
+                ShowUpdateResult(await UpdateService.CheckAsync());
             }
             catch (Exception error)
             {
-                app.LogUpdateFailure(error);
+                app.LogFailure("update-check", error);
                 UpdateStatus.Text = Loc.Get("UpdateFailed");
             }
             finally
@@ -106,7 +100,7 @@ namespace StickyNote.Views
             }
         }
 
-        // VER: separate result presentation from transport.
+        // VER: offer the downloads page when a newer version is available.
         private void ShowUpdateResult(Version latest)
         {
             if (latest <= UpdateService.Current)
@@ -118,7 +112,7 @@ namespace StickyNote.Views
             DownloadsButton.Visibility = Visibility.Visible;
         }
 
-        // WEB: fixed project downloads page, opened only by user click.
+        // WEB: open the fixed downloads page on request.
         private void DownloadsClick(object sender, RoutedEventArgs e)
         {
             try
@@ -127,140 +121,197 @@ namespace StickyNote.Views
             }
             catch (Exception error)
             {
-                app.Report("update-downloads", error);
+                Report("update-downloads", "DownloadsError", error);
             }
         }
 
-        // BG: mouse picker edits the new-note default.
+        // RGB: stage the background color chosen in the picker.
         private void BackgroundClick(object sender, RoutedEventArgs e)
         {
-            var color = ColorWindow.Ask(this, backgroundColor, new Settings().backgroundColor);
-            if (color == null) return;
-            backgroundColor = color;
-            RefreshColors();
+            var color = ColorWindow.Ask(this, "Background", backgroundColor, Settings.DefaultBackground);
+            if (color != null) SetBackground(color);
         }
 
-        // FG: mouse picker edits the new-note default.
+        // RGB: show the staged background color beside its value.
+        private void SetBackground(string color)
+        {
+            backgroundColor = color;
+            BackgroundHex.Text = color;
+            BackgroundSwatch.Background = new SolidColorBrush(ColorWindow.ParseColor(color));
+        }
+
+        // RGB: stage the text color chosen in the picker.
         private void ForegroundClick(object sender, RoutedEventArgs e)
         {
-            var color = ColorWindow.Ask(this, foregroundColor, new Settings().foregroundColor);
-            if (color == null) return;
-            foregroundColor = color;
-            RefreshColors();
+            var color = ColorWindow.Ask(this, "Foreground", foregroundColor, Settings.DefaultForeground);
+            if (color != null) SetForeground(color);
         }
 
-        // Stage a typeface only when the picker is accepted.
+        // RGB: show the staged text color beside its value.
+        private void SetForeground(string color)
+        {
+            foregroundColor = color;
+            ForegroundHex.Text = color;
+            ForegroundSwatch.Background = new SolidColorBrush(ColorWindow.ParseColor(color));
+        }
+
+        // FONT: stage the typeface selected in the font picker.
         private void FontFamilyClick(object sender, RoutedEventArgs e)
         {
             var selected = FontWindow.Ask(this, fontFamily);
-            if (selected == null) return;
-            fontFamily = selected;
-            FontFamilyButton.Content = selected;
+            if (selected != null) SetFont(selected);
         }
 
-        // CFG: stage factory defaults; Save commits, closing discards the edits.
+        // FONT: update the staged font name.
+        private void SetFont(string font)
+        {
+            fontFamily = font;
+            FontFamilyValue.Text = font;
+        }
+
+        // CFG: stage the factory defaults for the next save.
         private void ResetClick(object sender, RoutedEventArgs e)
         {
             LoadDefaults(new Settings());
         }
 
-        // RGB: selected swatches replace code input fields.
-        private void RefreshColors()
-        {
-            SetSwatch(BackgroundButton, backgroundColor);
-            SetSwatch(ForegroundButton, foregroundColor);
-        }
-
-        // UI: keep picker text readable on every selected color.
-        private static void SetSwatch(Button button, string hex)
-        {
-            var color = (Color)ColorConverter.ConvertFromString(hex);
-            button.Content = hex;
-            button.Background = new SolidColorBrush(color);
-            button.Foreground = color.R * 299 + color.G * 587 + color.B * 114 > 150000 ? Brushes.Black : Brushes.White;
-        }
-
+        // UI: discard uncommitted preferences when the window closes.
         private void CancelClick(object sender, RoutedEventArgs e)
         {
             Close();
         }
 
-        // Freeze the staged inputs until the save completes.
+        // UI: keep the settings window available until its operation finishes.
+        protected override void OnClosing(CancelEventArgs e)
+        {
+            if (busy) e.Cancel = true;
+            base.OnClosing(e);
+        }
+
+        // CFG: save staged preferences and report any registration failure.
         private async void SaveClick(object sender, RoutedEventArgs e)
         {
-            IsEnabled = false;
-            var settings = CaptureSettings();
+            SetBusy("SavingSettings");
             try
             {
-                await app.SaveSettingsAsync(settings);
+                bool registered = await session.SaveSettingsAsync(CaptureSettings());
+                SetBusy(null);
+                if (!registered) ShowMessage("SettingsStartupWarning", MessageBoxImage.Warning);
                 Close();
             }
             catch (Exception error)
             {
-                IsEnabled = true;
-                app.Report("settings-save", error);
+                SetBusy(null);
+                RefreshRecovery();
+                Report("settings-save", "SettingsSaveError", error);
             }
         }
 
-        // CFG: preserve upgrade state when replacing the settings object.
+        // CFG: preserve v1 fields that have no settings controls.
         internal Settings CaptureSettings()
         {
-            return new Settings
-            {
-                startWithWindows = Startup.IsChecked == true,
-                backgroundColor = backgroundColor,
-                foregroundColor = foregroundColor,
-                fontSize = FontInput.Value,
-                fontFamily = fontFamily,
-                opacity = OpacityInput.Value,
-                displayMode = (string)((ComboBoxItem)ModeChoice.SelectedItem).Tag,
-                language = app.Notes.Settings.language,
-                normalModeDefaultApplied = app.Notes.Settings.normalModeDefaultApplied
-            };
+            var updated = session.Notes.Settings.Clone();
+            updated.startWithWindows = Startup.IsChecked == true;
+            updated.backgroundColor = backgroundColor;
+            updated.foregroundColor = foregroundColor;
+            updated.fontFamily = fontFamily;
+            updated.fontSize = FontInput.Value;
+            updated.opacity = OpacityInput.Value;
+            updated.displayMode = ModeChoice.SelectedValue as string ?? updated.displayMode;
+            return updated;
         }
 
-        // BAK: capture on dispatcher, export off thread.
+        // BAK: save a snapshot to the destination selected by the user.
         private async void ExportClick(object sender, RoutedEventArgs e)
         {
             var dialog = new SaveFileDialog
             {
-                Filter = "JSON (*.json)|*.json",
+                Filter = Loc.Get("JsonFiles"),
                 FileName = "sticky-note-backup.json",
-                AddExtension = true
+                DefaultExt = ".json"
             };
             if (dialog.ShowDialog(this) != true) return;
+            SetBusy("ExportingBackup");
             try
             {
-                await app.ExportBackupAsync(dialog.FileName);
-                MessageBox.Show(this, Loc.Get("Success"));
+                await session.ExportAsync(dialog.FileName);
+                ShowMessage("BackupSaved", MessageBoxImage.Information);
             }
             catch (Exception error)
             {
-                app.Report("backup-export", error);
+                Report("backup-export", "BackupExportError", error);
+            }
+            finally
+            {
+                SetBusy(null);
             }
         }
 
-        // REC: validate backup and confirm restore.
+        // REC: validate the selected file before asking to replace the current data.
         private async void RestoreClick(object sender, RoutedEventArgs e)
         {
-            var dialog = new OpenFileDialog
-            {
-                Filter = "JSON (*.json)|*.json"
-            };
+            var dialog = new OpenFileDialog { Filter = Loc.Get("JsonFiles") };
             if (dialog.ShowDialog(this) != true) return;
+            SetBusy("ReadingBackup");
             try
             {
-                var data = await app.ReadBackupAsync(dialog.FileName);
-                if (MessageBox.Show(this, Loc.Get("RestoreConfirm"), Loc.Get("AppTitle"), MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
-                IsEnabled = false;
-                await app.RestoreAsync(data);
+                var data = await session.ReadBackupAsync(dialog.FileName);
+                if (!ConfirmRestore()) return;
+                SetBusy("RestoringBackup");
+                bool registered = await app.RestoreAsync(data);
+                SetBusy(null);
+                ShowMessage(registered ? "RestoreSuccess" : "RestoreStartupWarning",
+                    registered ? MessageBoxImage.Information : MessageBoxImage.Warning);
                 Close();
             }
             catch (Exception error)
             {
-                IsEnabled = true;
-                app.Report("backup-restore", error);
+                RefreshRecovery();
+                Report("backup-restore", RestoreError(error), error);
             }
+            finally
+            {
+                SetBusy(null);
+            }
+        }
+
+        // REC: distinguish unsupported versions from unreadable or unwritable files.
+        private static string RestoreError(Exception error)
+        {
+            if (error is NotSupportedException) return "UnsupportedBackup";
+            if (error is InvalidDataException || error is ArgumentException)
+                return "InvalidBackup";
+            return "BackupRestoreError";
+        }
+
+        // REC: confirm replacement of the current notes and settings.
+        private bool ConfirmRestore()
+        {
+            return MessageBox.Show(this, Loc.Get("RestoreConfirm"), Title,
+                MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) == MessageBoxResult.Yes;
+        }
+
+        // UI: show progress and prevent overlapping file operations.
+        private void SetBusy(string status)
+        {
+            busy = status != null;
+            SettingsScroll.IsEnabled = !busy;
+            Actions.IsEnabled = !busy;
+            OperationStatus.Text = busy ? Loc.Get(status) : "";
+            OperationStatus.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        // ERR: record a failure and show the action-specific message.
+        private void Report(string operation, string key, Exception error)
+        {
+            app.LogFailure(operation, error);
+            ShowMessage(key, MessageBoxImage.Warning);
+        }
+
+        // UI: keep messages owned by the settings window.
+        private void ShowMessage(string key, MessageBoxImage image)
+        {
+            MessageBox.Show(this, Loc.Get(key), Title, MessageBoxButton.OK, image);
         }
     }
 }

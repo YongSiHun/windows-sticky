@@ -9,7 +9,9 @@ namespace StickyNote.Services
     {
         private readonly string directory;
         private readonly object gate = new object();
-        // Keep metadata logs beneath the selected application data directory.
+        private DateTime lastPrunedDay;
+
+        // LOG: store diagnostics inside the application data directory.
         public LogService(string root)
         {
             directory = Path.Combine(root, "logs");
@@ -24,35 +26,46 @@ namespace StickyNote.Services
         }
 
         // GC: expire a log and its previous-good copy together.
-        private void Prune()
+        private void Prune(string current)
         {
-            foreach (var file in Directory.GetFiles(directory, "*.log").OrderByDescending(File.GetLastWriteTimeUtc).Skip(6))
+            var previous = Directory.GetFiles(directory, "*.log").Where(file => file != current);
+            foreach (var file in previous.OrderByDescending(File.GetLastWriteTimeUtc).Skip(6))
             {
                 File.Delete(file);
                 if (File.Exists(file + ".bak")) File.Delete(file + ".bak");
             }
         }
 
-        // Deliberately record only operation and exception TYPE, never exception messages/data.
+        // LOG: record the operation and exception type without user data.
         public void Write(string operation, Exception error = null)
         {
             lock (gate)
             {
                 try
                 {
-                    Directory.CreateDirectory(directory);
-                    Prune();
-                    var path = Path.Combine(directory, DateTime.UtcNow.ToString("yyyyMMdd") + ".log");
-                    if (File.Exists(path) && new FileInfo(path).Length > 1024 * 1024) return;
-                    var line = DateTime.UtcNow.ToString("o") + " " + operation + " " + ErrorCode(error) + Environment.NewLine;
-                    var previous = File.Exists(path) ? File.ReadAllText(path) : "";
-                    AtomicFile.Write(path, previous + line);
+                    Append(operation, error);
                 }
                 catch (Exception)
                 {
                     // Logging must never make the app unusable.
                 }
             }
+        }
+
+        // IO: append one metadata line and check retention once per UTC day.
+        private void Append(string operation, Exception error)
+        {
+            Directory.CreateDirectory(directory);
+            var now = DateTime.UtcNow;
+            var path = Path.Combine(directory, now.ToString("yyyyMMdd") + ".log");
+            var exists = File.Exists(path);
+            if (exists && new FileInfo(path).Length > 1024 * 1024) return;
+            var line = now.ToString("o") + " " + operation + " " + ErrorCode(error) + Environment.NewLine;
+            var previous = exists ? File.ReadAllText(path) : "";
+            AtomicFile.Write(path, previous + line);
+            if (lastPrunedDay == now.Date) return;
+            Prune(path);
+            lastPrunedDay = now.Date;
         }
     }
 }

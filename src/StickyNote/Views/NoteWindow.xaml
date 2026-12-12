@@ -1,32 +1,167 @@
-<Window x:Class="StickyNote.Views.NoteWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
- UseLayoutRounding="True" WindowStyle="None" ResizeMode="CanResize" MinWidth="200" MinHeight="160" ShowInTaskbar="False" WindowStartupLocation="Manual"
- Icon="/StickyNote;component/Assets/App.ico" Background="{Binding backgroundColor}" Foreground="{Binding foregroundColor}" Opacity="{Binding opacity}" Title="{Binding title}">
- <shell:WindowChrome.WindowChrome><shell:WindowChrome CaptionHeight="0" ResizeBorderThickness="6" GlassFrameThickness="0" CornerRadius="0"/></shell:WindowChrome.WindowChrome>
- <Border BorderBrush="#40000000" BorderThickness="1"><Grid>
-  <Grid.RowDefinitions><RowDefinition Height="36"/><RowDefinition Height="*"/><RowDefinition Height="54"/></Grid.RowDefinitions>
-  <Grid x:Name="TitleBar" Background="#10000000" MouseLeftButtonDown="DragTitle" Cursor="Arrow">
-   <Grid.ColumnDefinitions><ColumnDefinition Width="36"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="36"/><ColumnDefinition Width="36"/></Grid.ColumnDefinitions>
-   <Button x:Name="RestoreButton" Grid.Column="2" Width="36" Content="&#x2750;" Click="RestoreSize" Cursor="Arrow" Foreground="{Binding foregroundColor}" Panel.ZIndex="1" Padding="0" Background="Transparent" BorderThickness="0">
-    <Button.Style><Style TargetType="Button"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers>
-     <DataTrigger Binding="{Binding WindowState, RelativeSource={RelativeSource AncestorType=Window}}" Value="Maximized"><Setter Property="Visibility" Value="Visible"/></DataTrigger>
-    </Style.Triggers></Style></Button.Style>
-   </Button>
-   <Button x:Name="AddButton" FontSize="17" Content="+" Click="Add" Foreground="{Binding foregroundColor}" Cursor="Arrow" Padding="0" Margin="0" Background="Transparent" BorderThickness="0"/>
-   <TextBlock x:Name="TitleDisplay" Grid.Column="1" Text="{Binding title}" Focusable="True" KeyDown="EditTitleKeyDown" Margin="6,0" VerticalAlignment="Center" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Foreground="{Binding foregroundColor}"/>
-   <TextBox x:Name="TitleBox" Grid.Column="1" Visibility="Collapsed" Cursor="IBeam" Text="{Binding title, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" MaxLength="500" Margin="3,0" Padding="3,0" VerticalContentAlignment="Center" Background="Transparent" BorderThickness="0" FontWeight="SemiBold" Foreground="{Binding foregroundColor}"/>
-   <Button x:Name="MenuButton" Grid.Column="3" FontSize="16" Content="&#x2026;" Click="OpenMenu" Foreground="{Binding foregroundColor}" Cursor="Arrow" Padding="0" Margin="0" Background="Transparent" BorderThickness="0"/>
-   <Button x:Name="DeleteButton" Grid.Column="4" FontSize="17" Content="×" Click="DeleteNote" Foreground="{Binding foregroundColor}" Cursor="Arrow" Padding="0" Margin="0" Background="Transparent" BorderThickness="0"/>
-  </Grid>
-  <TextBox x:Name="Editor" Grid.Row="1" Text="{Binding content, UpdateSourceTrigger=PropertyChanged}" MaxLength="1000000" FontFamily="{Binding fontFamily}" FontSize="{Binding fontSize}" Foreground="{Binding foregroundColor}" Background="Transparent" BorderThickness="0" Padding="12,10" VerticalContentAlignment="Top" HorizontalContentAlignment="Left" TextAlignment="Left" FlowDirection="LeftToRight" AcceptsReturn="True" AcceptsTab="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" IsUndoEnabled="True"/>
-  <Grid Grid.Row="2" Margin="10,3,10,5"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-   <StackPanel Grid.Column="0" Margin="0,0,6,0">
-    <TextBlock FontSize="11"><Run x:Name="OpacityLabel"/><Run Text=" "/><Run Text="{Binding opacity, StringFormat={}{0:P0}, Mode=OneWay}"/></TextBlock>
-    <Slider x:Name="OpacityGauge" Margin="0,4,0,0" Minimum="0.3" Maximum="1" TickFrequency="0.01" SmallChange="0.01" LargeChange="0.1" IsSnapToTickEnabled="True" Value="{Binding opacity, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" ToolTip="{Binding opacity, StringFormat={}{0:P0}}"/>
-   </StackPanel>
-   <StackPanel Grid.Column="1" Margin="6,0,0,0">
-    <TextBlock FontSize="11"><Run x:Name="FontLabel"/><Run Text=" "/><Run Text="{Binding fontSize, StringFormat={}{0:0}, Mode=OneWay}"/></TextBlock>
-    <Slider x:Name="FontGauge" Margin="0,4,0,0" Minimum="8" Maximum="72" SmallChange="1" TickFrequency="1" IsSnapToTickEnabled="True" Value="{Binding fontSize, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" ToolTip="{Binding fontSize, StringFormat={}{0:0}}"/>
-   </StackPanel>
-  </Grid>
- </Grid></Border>
+<Window x:Class="StickyNote.Views.NoteWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
+        xmlns:views="clr-namespace:StickyNote.Views"
+        Icon="/StickyNote;component/Assets/App.ico"
+        WindowStyle="None" ResizeMode="CanResize" WindowStartupLocation="Manual" ShowInTaskbar="False"
+        MinWidth="200" MinHeight="160" MaxWidth="10000" MaxHeight="10000"
+        Background="{Binding backgroundColor}" Foreground="{Binding foregroundColor}"
+        Opacity="{Binding opacity}" UseLayoutRounding="True">
+    <shell:WindowChrome.WindowChrome>
+        <shell:WindowChrome CaptionHeight="0" ResizeBorderThickness="6" GlassFrameThickness="0" CornerRadius="0"/>
+    </shell:WindowChrome.WindowChrome>
+    <Window.Resources>
+        <Style x:Key="TitleButton" TargetType="Button">
+            <Setter Property="Width" Value="32"/>
+            <Setter Property="Height" Value="28"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Foreground" Value="{Binding foregroundColor}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border Background="{TemplateBinding Background}" CornerRadius="3">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Background" Value="#22000000"/>
+                </Trigger>
+                <Trigger Property="IsPressed" Value="True">
+                    <Setter Property="Background" Value="#33000000"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="TitleIcon" TargetType="Path">
+            <Setter Property="Width" Value="14"/>
+            <Setter Property="Height" Value="14"/>
+            <Setter Property="Stretch" Value="Uniform"/>
+            <Setter Property="StrokeThickness" Value="1.35"/>
+            <Setter Property="StrokeStartLineCap" Value="Round"/>
+            <Setter Property="StrokeEndLineCap" Value="Round"/>
+            <Setter Property="Stroke" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+        </Style>
+    </Window.Resources>
+
+    <Border BorderBrush="#50000000" BorderThickness="1">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+
+            <Border Background="#0E000000" BorderBrush="#18000000" BorderThickness="0,0,0,1"
+                    Padding="6,5">
+                <Grid x:Name="TitleBar" Cursor="Arrow" ContextMenuOpening="OpenTitleContext">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <Button x:Name="AddButton" Style="{StaticResource TitleButton}" Click="Add"
+                            ToolTip="{views:Localized NewNote}" AutomationProperties.Name="{views:Localized NewNote}">
+                        <Path Style="{StaticResource TitleIcon}" Data="M 1,7 H 13 M 7,1 V 13"/>
+                    </Button>
+                    <Grid x:Name="TitleDragArea" Grid.Column="1" Background="Transparent" Margin="4,0"
+                          MouseLeftButtonDown="TitlePressed" MouseLeftButtonUp="TitleReleased"
+                          MouseMove="MoveTitle" LostMouseCapture="TitleCaptureLost">
+                        <TextBlock x:Name="TitleDisplay" Focusable="True" KeyDown="EditTitleKeyDown"
+                                   ToolTip="{views:Localized EditTitleHint}"
+                                   TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
+                                   FontWeight="SemiBold">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Style.Triggers>
+                                        <Trigger Property="IsKeyboardFocused" Value="True">
+                                            <Setter Property="TextDecorations" Value="Underline"/>
+                                        </Trigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                        <TextBox x:Name="TitleBox" Visibility="Collapsed" MaxLength="500"
+                                 Background="Transparent" Foreground="{Binding foregroundColor}" BorderThickness="0"
+                                 VerticalContentAlignment="Center" FontWeight="SemiBold" Padding="0"
+                                 AutomationProperties.Name="{views:Localized Title}"/>
+                    </Grid>
+                    <Button x:Name="RestoreButton" Grid.Column="2" Click="RestoreSize"
+                            ToolTip="{views:Localized RestoreSize}" AutomationProperties.Name="{views:Localized RestoreSize}">
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource TitleButton}">
+                                <Setter Property="Visibility" Value="Collapsed"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding WindowState, RelativeSource={RelativeSource AncestorType=Window}}" Value="Maximized">
+                                        <Setter Property="Visibility" Value="Visible"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                        <Path Style="{StaticResource TitleIcon}" Data="M 4,1 H 13 V 10 M 1,4 H 10 V 13 H 1 Z"/>
+                    </Button>
+                    <Button x:Name="MenuButton" Grid.Column="3" Style="{StaticResource TitleButton}" Click="OpenMenu"
+                            ToolTip="{views:Localized Options}" AutomationProperties.Name="{views:Localized Options}">
+                        <TextBlock Text="…" FontSize="17" Margin="0,-4,0,0"/>
+                    </Button>
+                    <Button x:Name="DeleteButton" Grid.Column="4" Click="DeleteNote"
+                            ToolTip="{views:Localized Delete}" AutomationProperties.Name="{views:Localized Delete}">
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource TitleButton}">
+                                <Style.Triggers>
+                                    <Trigger Property="IsMouseOver" Value="True">
+                                        <Setter Property="Background" Value="#A4262C"/>
+                                        <Setter Property="Foreground" Value="White"/>
+                                    </Trigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                        <Path Style="{StaticResource TitleIcon}" Data="M 1,4 H 13 M 5,4 V 2 H 9 V 4 M 2.5,4 L 3.5,13 H 10.5 L 11.5,4 M 6,7 V 10 M 8,7 V 10"/>
+                    </Button>
+                </Grid>
+            </Border>
+
+            <TextBox x:Name="Editor" Grid.Row="1" Text="{Binding content, UpdateSourceTrigger=PropertyChanged}"
+                     MaxLength="1000000" FontSize="{Binding fontSize}" Foreground="{Binding foregroundColor}"
+                     Background="Transparent" BorderThickness="0" Padding="11,9"
+                     VerticalContentAlignment="Top" HorizontalContentAlignment="Left" TextAlignment="Left"
+                     AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" UndoLimit="100"
+                     AutomationProperties.Name="{views:Localized Content}"/>
+
+            <Border Grid.Row="2" Background="#09000000" BorderBrush="#18000000"
+                    BorderThickness="0,1,0,0" Padding="10,6,10,5">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition/>
+                        <ColumnDefinition Width="12"/>
+                        <ColumnDefinition/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel>
+                        <TextBlock FontSize="11" TextTrimming="CharacterEllipsis">
+                            <Run x:Name="OpacityLabel" Text="{views:Localized Opacity}"/><Run Text=" "/><Run Text="{Binding opacity, StringFormat={}{0:P0}, Mode=OneWay}"/>
+                        </TextBlock>
+                        <Slider x:Name="OpacityGauge" Margin="0,3,0,0" Minimum="0.3" Maximum="1"
+                                TickFrequency="0.01" SmallChange="0.01" LargeChange="0.1"
+                                IsSnapToTickEnabled="True" IsMoveToPointEnabled="True"
+                                Value="{Binding opacity, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                AutomationProperties.Name="{views:Localized Opacity}"/>
+                    </StackPanel>
+                    <StackPanel Grid.Column="2">
+                        <TextBlock FontSize="11" TextTrimming="CharacterEllipsis">
+                            <Run x:Name="FontLabel" Text="{views:Localized FontSize}"/><Run Text=" "/><Run Text="{Binding fontSize, StringFormat={}{0:0}, Mode=OneWay}"/>
+                        </TextBlock>
+                        <Slider x:Name="FontGauge" Margin="0,3,0,0" Minimum="8" Maximum="72"
+                                TickFrequency="1" SmallChange="1" LargeChange="5"
+                                IsSnapToTickEnabled="True" IsMoveToPointEnabled="True"
+                                Value="{Binding fontSize, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                AutomationProperties.Name="{views:Localized FontSize}"/>
+                    </StackPanel>
+                </Grid>
+            </Border>
+        </Grid>
+    </Border>
 </Window>

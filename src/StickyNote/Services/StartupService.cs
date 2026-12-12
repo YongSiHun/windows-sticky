@@ -19,7 +19,7 @@ namespace StickyNote.Services
             }
         }
 
-        // Remove the one-time installer choice after settings are durably saved.
+        // SETUP: clear the installer choice once it has been applied.
         internal static void ClearInstallationChoice()
         {
             using (var user = RegistryKey.OpenBaseKey(RegistryHive.CurrentUser, RegistryView.Registry32))
@@ -37,7 +37,7 @@ namespace StickyNote.Services
             }
         }
 
-        // Verify the Run entry matches this executable, including path quoting.
+        // START: verify that the Run entry targets this executable.
         public static bool IsRegistered()
         {
             using (var key = Registry.CurrentUser.OpenSubKey(Key))
@@ -49,12 +49,26 @@ namespace StickyNote.Services
         // START: register the requested login behavior.
         public static void Apply(bool enabled)
         {
+            if (!enabled)
+            {
+                RemoveRegistration();
+                return;
+            }
+            if (IsRegistered()) return;
             using (var key = Registry.CurrentUser.CreateSubKey(Key))
             {
-                if (enabled) key.SetValue("StickyNote", Command, RegistryValueKind.String);
-                else key.DeleteValue("StickyNote", false);
+                key.SetValue("StickyNote", Command, RegistryValueKind.String);
             }
-            if (enabled && !IsRegistered()) throw new InvalidOperationException("Startup registration verification failed.");
+            if (!IsRegistered()) throw new InvalidOperationException("Startup registration verification failed.");
+        }
+
+        // START: remove this app's entry without creating a registry key.
+        private static void RemoveRegistration()
+        {
+            using (var key = Registry.CurrentUser.OpenSubKey(Key, true))
+            {
+                if (key != null) key.DeleteValue("StickyNote", false);
+            }
         }
     }
 }

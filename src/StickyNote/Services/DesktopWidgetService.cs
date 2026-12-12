@@ -8,8 +8,7 @@ using StickyNote.Interop;
 
 namespace StickyNote.Services
 {
-    // Remain a top-level popup: cross-process SetParent can break focus, DPI, and WPF lifetime.
-    // No Shell owner either: Explorer destroying an owner can destroy its owned windows.
+    // Keep each note a top-level WPF window with its own lifetime.
     public sealed class DesktopWidgetService : IDisposable
     {
         private readonly Window window;
@@ -20,40 +19,18 @@ namespace StickyNote.Services
         private readonly uint taskbarCreated;
         private readonly DispatcherTimer recovery;
         private readonly NativeMethods.WinEventProc foregroundCallback;
-        private readonly IntPtr foregroundHook;
+        private IntPtr foregroundHook;
         private int retries;
-        private bool ordering, disposed;
-        private string _requestedMode = "normal";
-        public string RequestedMode
-        {
-            get
-            {
-                return _requestedMode;
-            }
-            private set
-            {
-                _requestedMode = value;
-            }
-        }
+        private bool ordering, disposed, foregroundQueued, refreshQueued;
+        public string RequestedMode { get; private set; }
+        public string ActualMode { get; private set; }
 
-        private string _actualMode = "normal";
-        public string ActualMode
-        {
-            get
-            {
-                return _actualMode;
-            }
-            private set
-            {
-                _actualMode = value;
-            }
-        }
-
-        // Observe native ordering and Shell recovery for this note window.
+        // INIT: attach native window events after the HWND exists.
         public DesktopWidgetService(Window window, LogService log)
         {
             this.window = window;
             this.log = log;
+            RequestedMode = ActualMode = "normal";
             handle = new WindowInteropHelper(window).Handle;
             source = HwndSource.FromHwnd(handle);
             taskbarCreated = NativeMethods.RegisterWindowMessage("TaskbarCreated");
@@ -64,8 +41,6 @@ namespace StickyNote.Services
             };
             recovery.Tick += Recover;
             foregroundCallback = ForegroundChanged;
-            foregroundHook = NativeMethods.SetWinEventHook(NativeMethods.EventSystemForeground, NativeMethods.EventSystemForeground,
-                IntPtr.Zero, foregroundCallback, 0, 0, 0);
             window.Activated += Activated;
         }
 
@@ -74,9 +49,16 @@ namespace StickyNote.Services
         {
             shell = NativeMethods.GetShellWindow();
             iconHost = IntPtr.Zero;
+            if (shell == IntPtr.Zero) return false;
             uint shellProcess;
             NativeMethods.GetWindowThreadProcessId(shell, out shellProcess);
             NativeMethods.EnumWindows((candidate, unused) => FindIconHost(candidate, shellProcess), IntPtr.Zero);
+            return ShellAvailable();
+        }
+
+        // HWND: confirm the desktop and icons still exist.
+        private bool ShellAvailable()
+        {
             return NativeMethods.IsWindow(shell) && NativeMethods.IsWindow(iconHost);
         }
 
@@ -91,14 +73,14 @@ namespace StickyNote.Services
             return false;
         }
 
-        // MODE: restore usable Normal mode.
-        private void Restore()
+        // MODE: switch to a regular WPF window and lift it from desktop order.
+        private void ApplyWindowMode(string mode)
         {
-            if (!NativeMethods.IsWindow(handle)) return;
-            // No reparenting/owner/style mutations to undo. Preserve live WPF visibility,
-            // layered-opacity and resize bits rather than replaying pre-Show styles.
-            window.Topmost = false;
-            if (!NativeMethods.SetWindowPos(handle, NativeMethods.NoTopmost, 0, 0, 0, 0, NativeMethods.SwpNoMove | NativeMethods.SwpNoSize | NativeMethods.SwpNoActivate | NativeMethods.SwpFrameChanged)) throw new Win32Exception();
+            var wasDesktop = ActualMode == "desktop";
+            ActualMode = mode;
+            StopForegroundHook();
+            window.Topmost = mode == "topmost";
+            if (wasDesktop && mode == "normal") MoveAfter(NativeMethods.NoTopmost);
         }
 
         // MODE: apply requested display mode.
@@ -115,39 +97,54 @@ namespace StickyNote.Services
         {
             try
             {
-                ActualMode = "normal";
-                Restore();
-                ApplyRequestedMode();
+                if (RequestedMode == "desktop") ApplyDesktopMode();
+                else ApplyWindowMode(RequestedMode);
             }
             catch (Exception e)
             {
                 log.Write("desktop-fallback", e);
-                ActualMode = "normal";
-                try
-                {
-                    Restore();
-                }
-                catch (Exception restoreError)
-                {
-                    log.Write("desktop-restore", restoreError);
-                }
+                ApplyFallback();
             }
         }
 
-        // MODE: apply request; caller owns fallback.
-        private void ApplyRequestedMode()
+        // MODE: install desktop ordering after locating the current Shell.
+        private void ApplyDesktopMode()
         {
-            if (RequestedMode == "topmost")
-            {
-                window.Topmost = true;
-                ActualMode = "topmost";
-                return;
-            }
-            if (RequestedMode != "desktop") return;
             if (!FindShell()) throw new InvalidOperationException("Shell structure unavailable.");
-            if (foregroundHook == IntPtr.Zero) throw new Win32Exception();
+            StartForegroundHook();
+            window.Topmost = false;
             ActualMode = "desktop";
             Order();
+        }
+
+        // EVT: listen to foreground changes only while Desktop mode is active.
+        private void StartForegroundHook()
+        {
+            if (foregroundHook != IntPtr.Zero) return;
+            foregroundHook = NativeMethods.SetWinEventHook(NativeMethods.EventSystemForeground, NativeMethods.EventSystemForeground,
+                IntPtr.Zero, foregroundCallback, 0, 0, 0);
+            if (foregroundHook == IntPtr.Zero) throw new Win32Exception();
+        }
+
+        // FREE: unregister the Desktop foreground listener.
+        private void StopForegroundHook()
+        {
+            if (foregroundHook == IntPtr.Zero) return;
+            NativeMethods.UnhookWinEvent(foregroundHook);
+            foregroundHook = IntPtr.Zero;
+        }
+
+        // MODE: keep the note usable after a Shell failure.
+        private void ApplyFallback()
+        {
+            try
+            {
+                ApplyWindowMode("normal");
+            }
+            catch (Exception error)
+            {
+                log.Write("desktop-restore", error);
+            }
         }
 
         // Z: maintain desktop stacking.
@@ -157,12 +154,9 @@ namespace StickyNote.Services
             ordering = true;
             try
             {
-                // Change only our HWND, never the Shell's Z-order or parent.
-                if (!NativeMethods.IsWindow(shell) || !NativeMethods.IsWindow(iconHost)) throw new InvalidOperationException();
-                MoveAfter(NativeMethods.Bottom);
+                if (!ShellAvailable()) throw new InvalidOperationException();
                 IntPtr previous = NativeMethods.GetWindow(iconHost, NativeMethods.GwHwndPrevious);
-                // A zero previous handle means HWND_TOP.
-                MoveAfter(previous);
+                if (previous != handle) MoveAfter(previous);
             }
             finally
             {
@@ -195,20 +189,21 @@ namespace StickyNote.Services
         // EVT: queue only relevant desktop activation.
         private void ForegroundChanged(IntPtr hook, uint eventId, IntPtr foreground, int objectId, int childId, uint thread, uint time)
         {
-            if (disposed) return;
-            if (ActualMode != "desktop") return;
+            if (disposed || foregroundQueued || ActualMode != "desktop") return;
             if (foreground != shell && foreground != iconHost) return;
+            foregroundQueued = true;
             window.Dispatcher.BeginInvoke(new Action(RestoreDesktopVisibility));
         }
 
         // UI: best effort after Show Desktop without focus theft.
         private void RestoreDesktopVisibility()
         {
+            foregroundQueued = false;
             if (disposed || ActualMode != "desktop") return;
             try
             {
-                window.WindowState = WindowState.Normal;
-                NativeMethods.ShowWindow(handle, NativeMethods.SwShowNoActivate);
+                if (window.WindowState == WindowState.Minimized) window.WindowState = WindowState.Normal;
+                NativeMethods.ShowWindow(handle, NativeMethods.SwShowWithoutActivation);
                 Order();
             }
             catch (Exception error)
@@ -236,9 +231,9 @@ namespace StickyNote.Services
         private void PreserveDesktopOrder(IntPtr lParam)
         {
             if (ActualMode != "desktop" || ordering) return;
-            if (!NativeMethods.IsWindow(shell) || !NativeMethods.IsWindow(iconHost))
+            if (!ShellAvailable())
             {
-                window.Dispatcher.BeginInvoke(new Action(ApplyIfAlive));
+                QueueRefresh();
                 return;
             }
             var pos = (NativeMethods.WindowPos)Marshal.PtrToStructure(lParam, typeof(NativeMethods.WindowPos));
@@ -246,10 +241,19 @@ namespace StickyNote.Services
             Marshal.StructureToPtr(pos, lParam, false);
         }
 
-        // LIFE: queued callbacks may outlive HWND.
+        // EVT: coalesce stale Shell handles into one refresh.
+        private void QueueRefresh()
+        {
+            if (refreshQueued) return;
+            refreshQueued = true;
+            window.Dispatcher.BeginInvoke(new Action(ApplyIfAlive));
+        }
+
+        // HWND: apply a queued refresh only while Desktop remains requested.
         private void ApplyIfAlive()
         {
-            if (!disposed) ApplyCore();
+            refreshQueued = false;
+            if (!disposed && RequestedMode == "desktop") ApplyCore();
         }
 
         // REC: bounded Shell recovery burst.
@@ -263,21 +267,13 @@ namespace StickyNote.Services
         // FREE: release owned resources.
         public void Dispose()
         {
+            if (disposed) return;
             disposed = true;
             recovery.Stop();
             recovery.Tick -= Recover;
-            if (foregroundHook != IntPtr.Zero) NativeMethods.UnhookWinEvent(foregroundHook);
+            StopForegroundHook();
             window.Activated -= Activated;
             source.RemoveHook(Hook);
-            ActualMode = "normal";
-            try
-            {
-                Restore();
-            }
-            catch (Exception e)
-            {
-                log.Write("desktop-dispose", e);
-            }
         }
     }
 }

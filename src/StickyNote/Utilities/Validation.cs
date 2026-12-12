@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using System.Globalization;
 using System.IO;
 using System.Text.RegularExpressions;
@@ -9,22 +10,9 @@ namespace StickyNote.Utilities
 {
     public static class Validation
     {
-        public static readonly string[] Colors =
-        {
-            "#FFF2AD", "#D6EDB0", "#C5E5F5", "#F8D2DF", "#E3D5F5", "#FFFFFF", "#DDDDDD"
-        };
-        public static readonly string[] Palette =
-        {
-            "#FFF2AD", "#D6EDB0", "#C5E5F5", "#F8D2DF", "#E3D5F5", "#FFFFFF", "#DDDDDD", "#333333",
-            "#FFE082", "#AED581", "#81D4FA", "#F48FB1", "#CE93D8", "#FFCCBC", "#B0BEC5", "#000000",
-            "#FFC107", "#4CAF50", "#2196F3", "#E91E63", "#9C27B0", "#FF5722", "#607D8B", "#795548",
-            "#FF8F00", "#1B5E20", "#0D47A1", "#880E4F", "#4A148C", "#BF360C", "#37474F", "#3E2723"
-        };
-        private static readonly Regex ColorPattern = new Regex("^#[0-9A-Fa-f]{6}$");
-        private static readonly string[] Modes =
-        {
-            "normal", "topmost", "desktop"
-        };
+        private static readonly Regex ColorPattern = new Regex(@"\A#[0-9A-Fa-f]{6}\z");
+        private static readonly char[] InvalidFontCharacters = { '\r', '\n', '\0' };
+        internal static readonly ReadOnlyCollection<string> Modes = Array.AsReadOnly(new[] { "desktop", "normal", "topmost" });
 
         // HEX: schema color.
         public static bool Color(string value)
@@ -35,7 +23,7 @@ namespace StickyNote.Utilities
         // MODE: persisted request.
         public static bool Mode(string mode)
         {
-            return Array.IndexOf(Modes, mode) >= 0;
+            return Modes.Contains(mode);
         }
 
         // NUM: reject NaN/Inf.
@@ -70,7 +58,7 @@ namespace StickyNote.Utilities
         public static void Settings(Settings settings)
         {
             Require(settings != null);
-            Require(settings.schemaVersion == 1);
+            SchemaVersion(settings.schemaVersion);
             Require(settings.language == "ko" || settings.language == "en");
             Require(FontName(settings.fontFamily));
             Style(settings.backgroundColor, settings.foregroundColor, settings.displayMode, settings.fontSize, settings.opacity);
@@ -80,23 +68,29 @@ namespace StickyNote.Utilities
         public static void Notes(NoteDocument document)
         {
             Require(document != null);
-            Require(document.schemaVersion == 1);
+            SchemaVersion(document.schemaVersion);
             Require(document.notes != null);
             Require(document.notes.Count <= 10000);
-            var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var ids = new HashSet<Guid>();
             foreach (var note in document.notes)
             {
                 ValidateNote(note, ids);
             }
         }
 
+        // VER: protect files with versions the app cannot write safely.
+        private static void SchemaVersion(int version)
+        {
+            if (version != 1) throw new NotSupportedException("Unsupported schema version.");
+        }
+
         // NOTE: identity, text, style, geometry, UTC.
-        private static void ValidateNote(Note note, HashSet<string> ids)
+        private static void ValidateNote(Note note, HashSet<Guid> ids)
         {
             Require(note != null);
             Guid id;
             Require(Guid.TryParse(note.id, out id));
-            Require(ids.Add(note.id));
+            Require(ids.Add(id));
             Require(Text(note.title, 500));
             Require(Text(note.content, 1000000));
             Require(FontName(note.fontFamily));
@@ -118,7 +112,7 @@ namespace StickyNote.Utilities
         // FONT: absent typefaces use WPF fallback; persisted names remain portable.
         private static bool FontName(string value)
         {
-            return !string.IsNullOrWhiteSpace(value) && value.Length <= 200 && value.IndexOfAny(new[] { '\r', '\n', '\0' }) < 0;
+            return !string.IsNullOrWhiteSpace(value) && value.Length <= 200 && value.IndexOfAny(InvalidFontCharacters) < 0;
         }
 
         // UTC: round-trip timestamp.

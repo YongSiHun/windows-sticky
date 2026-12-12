@@ -1,219 +1,127 @@
 using System;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
-using System.Windows.Media;
 using System.Windows.Input;
+using System.Windows.Media;
 using StickyNote.Utilities;
-using Validation = StickyNote.Utilities.Validation;
 
 namespace StickyNote.Views
 {
-    public sealed class ColorWindow : Window
+    public sealed partial class ColorWindow : Window
     {
-        private readonly Slider red, green, blue;
-        private readonly Border preview;
-        private readonly TextBlock value;
-        private readonly Grid colorField;
-        private readonly Slider hue;
-        private readonly Border pureColor;
-        private readonly Canvas cursorLayer;
-        private readonly System.Windows.Shapes.Ellipse cursor;
-        private bool selecting;
+        private static readonly string[] Palette =
+        {
+            "#FFF2AD", "#D6EDB0", "#C5E5F5", "#F8D2DF", "#E3D5F5", "#FFFFFF", "#DDDDDD", "#333333",
+            "#FFE082", "#AED581", "#81D4FA", "#F48FB1", "#CE93D8", "#FFCCBC", "#B0BEC5", "#000000",
+            "#FFC107", "#4CAF50", "#2196F3", "#E91E63", "#9C27B0", "#FF5722", "#607D8B", "#795548",
+            "#FF8F00", "#1B5E20", "#0D47A1", "#880E4F", "#4A148C", "#BF360C", "#37474F", "#3E2723"
+        };
+        private static readonly Brush HueBrush = CreateHueBrush();
+        private readonly Color defaultColor;
+        private readonly SolidColorBrush previewBrush = new SolidColorBrush();
+        private readonly SolidColorBrush fieldBrush = new SolidColorBrush();
+        private double saturation, brightness;
+        private bool updating = true;
         internal string SelectedColor { get; private set; }
 
-        // RGB: shared mouse/keyboard picker with live preview.
+        // INIT: load the chosen color and build the shared palette.
         internal ColorWindow(string current, string defaultColor)
         {
-            Title = Loc.Get("ChooseColor");
-            Width = 400;
-            SizeToContent = SizeToContent.Height;
-            MaxHeight = Math.Max(300, SystemParameters.WorkArea.Height - 60);
-            ResizeMode = ResizeMode.NoResize;
-            ShowInTaskbar = false;
-            Background = Brushes.White;
-            WindowStartupLocation = WindowStartupLocation.CenterOwner;
-            var color = (Color)ColorConverter.ConvertFromString(current);
-            var panel = new StackPanel
-            {
-                Margin = new Thickness(18)
-            };
-            preview = new Border
-            {
-                Height = 64,
-                CornerRadius = new CornerRadius(6),
-                Margin = new Thickness(0, 0, 0, 12)
-            };
-            value = new TextBlock
-            {
-                HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center,
-                Padding = new Thickness(8)
-            };
-            preview.Child = value;
-            panel.Children.Add(preview);
-            panel.Children.Add(new TextBlock
-            {
-                Text = Loc.Get("ColorDragHint"),
-                Margin = new Thickness(0, 0, 0, 6)
-            });
-            colorField = new Grid
-            {
-                Height = 150,
-                ClipToBounds = true,
-                Cursor = Cursors.Cross,
-                Margin = new Thickness(0, 0, 0, 8)
-            };
-            pureColor = new Border();
-            colorField.Children.Add(pureColor);
-            var white = new LinearGradientBrush(Colors.White, Colors.Transparent, 0);
-            colorField.Children.Add(new Border
-            {
-                Background = white
-            });
-            colorField.Children.Add(new Border
-            {
-                Background = new LinearGradientBrush(Colors.Transparent, Colors.Black, 90)
-            });
-            cursorLayer = new Canvas
-            {
-                IsHitTestVisible = false
-            };
-            cursor = new System.Windows.Shapes.Ellipse
-            {
-                Width = 12,
-                Height = 12,
-                Stroke = Brushes.White,
-                StrokeThickness = 2,
-                Fill = Brushes.Transparent
-            };
-            cursorLayer.Children.Add(cursor);
-            colorField.Children.Add(cursorLayer);
-            colorField.MouseLeftButtonDown += StartSelection;
-            colorField.MouseMove += MoveSelection;
-            colorField.MouseLeftButtonUp += (s, e) => colorField.ReleaseMouseCapture();
-            colorField.SizeChanged += (s, e) => RefreshPreview();
-            panel.Children.Add(colorField);
-            panel.Children.Add(new TextBlock
-            {
-                Text = Loc.Get("Hue")
-            });
-            hue = new Slider
-            {
-                Minimum = 0,
-                Maximum = 359.99,
-                Margin = new Thickness(0, 4, 0, 10),
-                Height = 24
-            };
-            var rainbow = new LinearGradientBrush
-            {
-                StartPoint = new Point(0, .5),
-                EndPoint = new Point(1, .5)
-            };
-            for (int i = 0; i <= 6; i++)
-            {
-                rainbow.GradientStops.Add(new GradientStop(FromHsv(i * 60, 1, 1), i / 6d));
-            }
-            hue.Background = rainbow;
-            System.Windows.Automation.AutomationProperties.SetName(hue, Loc.Get("Hue"));
-            hue.ValueChanged += HueChanged;
-            panel.Children.Add(hue);
-            panel.Children.Add(new TextBlock
-            {
-                Text = Loc.Get("Palette"),
-                Margin = new Thickness(0, 0, 0, 6)
-            });
-            panel.Children.Add(CreatePalette());
-            red = AddChannel(panel, "Red", color.R);
-            green = AddChannel(panel, "Green", color.G);
-            blue = AddChannel(panel, "Blue", color.B);
-            var buttons = new StackPanel
-            {
-                Orientation = Orientation.Horizontal,
-                HorizontalAlignment = HorizontalAlignment.Right,
-                Margin = new Thickness(0, 12, 0, 0)
-            };
-            var reset = new Button
-            {
-                Name = "ResetColorButton",
-                Content = Loc.Get("ResetDefaults"),
-                MinWidth = 72,
-                Padding = new Thickness(12, 6, 12, 6),
-                Margin = new Thickness(0, 0, 4, 0)
-            };
-            reset.Click += (s, e) => SelectColor((Color)ColorConverter.ConvertFromString(defaultColor));
-            var cancel = new Button
-            {
-                Content = Loc.Get("Cancel"),
-                IsCancel = true,
-                MinWidth = 72,
-                Padding = new Thickness(12, 6, 12, 6),
-                Margin = new Thickness(4, 0, 4, 0)
-            };
-            var save = new Button
-            {
-                Content = Loc.Get("Save"),
-                IsDefault = true,
-                MinWidth = 72,
-                Padding = new Thickness(12, 6, 12, 6),
-                Margin = new Thickness(4, 0, 0, 0)
-            };
-            save.Click += (s, e) => DialogResult = true;
-            buttons.Children.Add(reset);
-            buttons.Children.Add(cancel);
-            buttons.Children.Add(save);
-            panel.Children.Add(buttons);
-            Content = new ScrollViewer
-            {
-                Content = panel,
-                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled
-            };
-            RefreshPreview();
+            this.defaultColor = ParseColor(defaultColor);
+            InitializeComponent();
+            Preview.Background = previewBrush;
+            ColorField.Background = fieldBrush;
+            HueInput.Background = HueBrush;
+            FillPalette();
+            SelectRgb(ParseColor(current));
         }
 
-        // PICK: capture dragging so selecting continues at the palette edges.
+        // RGB: convert a validated color string to the WPF representation.
+        internal static Color ParseColor(string color)
+        {
+            return (Color)ColorConverter.ConvertFromString(color);
+        }
+
+        // PICK: map the pointer to saturation and brightness.
         private void StartSelection(object sender, MouseButtonEventArgs e)
         {
-            colorField.CaptureMouse();
-            Pick(e.GetPosition(colorField));
+            ColorField.CaptureMouse();
+            SelectPointer(e.GetPosition(ColorField));
             e.Handled = true;
         }
 
-        // Continue selection outside the field while the left button is captured.
+        // PICK: follow the pointer while the mouse is captured.
         private void MoveSelection(object sender, MouseEventArgs e)
         {
-            if (colorField.IsMouseCaptured && e.LeftButton == MouseButtonState.Pressed) Pick(e.GetPosition(colorField));
+            if (ColorField.IsMouseCaptured && e.LeftButton == MouseButtonState.Pressed)
+                SelectPointer(e.GetPosition(ColorField));
         }
 
-        // Convert field coordinates to normalized saturation and brightness.
-        private void Pick(Point position)
+        // PICK: release capture when the user finishes dragging.
+        private void EndSelection(object sender, MouseButtonEventArgs e)
         {
-            SelectAt(position.X / colorField.ActualWidth, position.Y / colorField.ActualHeight);
+            ColorField.ReleaseMouseCapture();
         }
 
-        // PICK: X is saturation, Y is brightness; RGB and preview follow the mouse.
+        // HSV: convert field coordinates to normalized values.
+        private void SelectPointer(Point point)
+        {
+            SelectAt(point.X / ColorField.ActualWidth, point.Y / ColorField.ActualHeight);
+        }
+
+        // HSV: select a point without letting RGB rounding reposition the marker.
         internal void SelectAt(double x, double y)
         {
-            SelectColor(FromHsv(hue.Value, Math.Max(0, Math.Min(1, x)), 1 - Math.Max(0, Math.Min(1, y))));
+            saturation = Math.Max(0, Math.Min(1, x));
+            brightness = 1 - Math.Max(0, Math.Min(1, y));
+            SetChannels(FromHsv(HueInput.Value, saturation, brightness));
         }
 
-        // Change hue while preserving the currently selected saturation and brightness.
+        // HSV: retain the chosen saturation and brightness while changing hue.
         private void HueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
         {
-            if (selecting || red == null || green == null || blue == null) return;
-            var hsv = ToHsv(Color.FromRgb((byte)red.Value, (byte)green.Value, (byte)blue.Value));
-            SelectColor(FromHsv(hue.Value, hsv[1], hsv[2]));
+            if (!updating) SetChannels(FromHsv(e.NewValue, saturation, brightness));
         }
 
-        // Convert a wrapped hue and normalized saturation/value into RGB channels.
-        internal static Color FromHsv(double h, double s, double v)
+        // RGB: update HSV when the user adjusts one of the channels.
+        private void ChannelChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
         {
-            h = (h % 360 + 360) % 360;
-            double c = v * s, x = c * (1 - Math.Abs(h / 60 % 2 - 1)), m = v - c;
-            byte high = (byte)Math.Round((c + m) * 255);
-            byte middle = (byte)Math.Round((x + m) * 255);
-            byte low = (byte)Math.Round(m * 255);
-            switch ((int)(h / 60))
+            if (!updating) SelectRgb(Color.FromRgb((byte)RedInput.Value, (byte)GreenInput.Value, (byte)BlueInput.Value));
+        }
+
+        // RGB: keep the selected hue when switching to gray.
+        private void SelectRgb(Color color)
+        {
+            var high = Math.Max(color.R, Math.Max(color.G, color.B));
+            var low = Math.Min(color.R, Math.Min(color.G, color.B));
+            var delta = high - low;
+            brightness = high / 255d;
+            saturation = high == 0 ? 0 : (double)delta / high;
+            updating = true;
+            if (delta > 0) HueInput.Value = GetHue(color, high, delta);
+            SetChannels(color);
+        }
+
+        // HSV: derive hue from the dominant RGB channel.
+        private static double GetHue(Color color, int high, int delta)
+        {
+            if (high == color.R) return ((color.G - color.B) / (double)delta * 60 + 360) % 360;
+            if (high == color.G) return ((color.B - color.R) / (double)delta + 2) * 60;
+            return ((color.R - color.G) / (double)delta + 4) * 60;
+        }
+
+        // RGB: convert the hue sector, saturation and brightness into channels.
+        private static Color FromHsv(double hue, double saturation, double brightness)
+        {
+            double sector = hue % 360 / 60;
+            double chroma = brightness * saturation;
+            double secondary = chroma * (1 - Math.Abs(sector % 2 - 1));
+            double minimum = brightness - chroma;
+            byte high = (byte)Math.Round(brightness * 255);
+            byte middle = (byte)Math.Round((secondary + minimum) * 255);
+            byte low = (byte)Math.Round(minimum * 255);
+            switch ((int)sector)
             {
                 case 0: return Color.FromRgb(high, middle, low);
                 case 1: return Color.FromRgb(middle, high, low);
@@ -224,126 +132,96 @@ namespace StickyNote.Views
             }
         }
 
-        // Preserve brightness and saturation when moving between RGB and HSV controls.
-        private static double[] ToHsv(Color color)
+        // RGB: synchronize the channels and preview without nested edits.
+        private void SetChannels(Color color)
         {
-            double r = color.R / 255d, g = color.G / 255d, b = color.B / 255d;
-            double max = Math.Max(r, Math.Max(g, b)), min = Math.Min(r, Math.Min(g, b)), delta = max - min;
-            double h = 0;
-            if (delta > 0) h = Hue(r, g, b, max, delta);
-            return new[] { h, max == 0 ? 0 : delta / max, max };
-        }
-
-        // Derive hue from the dominant RGB channel for a non-gray color.
-        private static double Hue(double r, double g, double b, double max, double delta)
-        {
-            if (max == r) return ((g - b) / delta * 60 + 360) % 360;
-            if (max == g) return ((b - r) / delta + 2) * 60;
-            return ((r - g) / delta + 4) * 60;
-        }
-
-        // UI: the same visual palette is available for background and text colors.
-        private System.Windows.Controls.Primitives.UniformGrid CreatePalette()
-        {
-            var palette = new System.Windows.Controls.Primitives.UniformGrid
-            {
-                Columns = 8,
-                Margin = new Thickness(0, 0, 0, 8)
-            };
-            foreach (var hex in Validation.Palette)
-            {
-                var color = (Color)ColorConverter.ConvertFromString(hex);
-                var swatch = new Button
-                {
-                    Width = 30,
-                    Height = 30,
-                    MinHeight = 0,
-                    Padding = new Thickness(0),
-                    Margin = new Thickness(3),
-                    Background = new SolidColorBrush(color),
-                    BorderBrush = Brushes.Gray,
-                    BorderThickness = new Thickness(1),
-                    ToolTip = hex,
-                    Tag = hex
-                };
-                System.Windows.Automation.AutomationProperties.SetName(swatch, Loc.Get("ChooseColor") + " " + hex);
-                swatch.Click += (s, e) => SelectColor(color);
-                palette.Children.Add(swatch);
-            }
-            return palette;
-        }
-
-        // RGB: selecting a swatch keeps fine adjustment and preview in sync.
-        private void SelectColor(Color color)
-        {
-            selecting = true;
-            red.Value = color.R;
-            green.Value = color.G;
-            blue.Value = color.B;
-            selecting = false;
-            RefreshPreview();
-        }
-
-        // CH: integer RGB slider; accessible channel name.
-        private Slider AddChannel(Panel panel, string key, byte initial)
-        {
-            panel.Children.Add(new TextBlock
-            {
-                Text = Loc.Get(key),
-                Margin = new Thickness(0, 6, 0, 2)
-            });
-            var slider = new Slider
-            {
-                Minimum = 0,
-                Maximum = 255,
-                Value = initial,
-                TickFrequency = 1,
-                IsSnapToTickEnabled = true,
-                SmallChange = 1,
-                LargeChange = 16,
-                Height = 24,
-                Margin = new Thickness(0, 3, 0, 6),
-                AutoToolTipPlacement = System.Windows.Controls.Primitives.AutoToolTipPlacement.TopLeft,
-                AutoToolTipPrecision = 0
-            };
-            System.Windows.Automation.AutomationProperties.SetName(slider, Loc.Get(key));
-            slider.ValueChanged += ChannelChanged;
-            panel.Children.Add(slider);
-            return slider;
-        }
-
-        // UI: update only after all channels exist.
-        private void ChannelChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
-        {
-            RefreshPreview();
-        }
-
-        // HEX: preview and result from the same RGB values.
-        private void RefreshPreview()
-        {
-            if (selecting || red == null || green == null || blue == null) return;
-            var color = Color.FromRgb((byte)red.Value, (byte)green.Value, (byte)blue.Value);
-            var hsv = ToHsv(color);
-            selecting = true;
-            if (hsv[1] > 0) hue.Value = hsv[0];
-            selecting = false;
-            pureColor.Background = new SolidColorBrush(FromHsv(hue.Value, 1, 1));
-            Canvas.SetLeft(cursor, hsv[1] * colorField.ActualWidth - 6);
-            Canvas.SetTop(cursor, (1 - hsv[2]) * colorField.ActualHeight - 6);
+            updating = true;
+            RedInput.Value = color.R;
+            GreenInput.Value = color.G;
+            BlueInput.Value = color.B;
+            updating = false;
+            fieldBrush.Color = FromHsv(HueInput.Value, 1, 1);
+            previewBrush.Color = color;
             SelectedColor = string.Format("#{0:X2}{1:X2}{2:X2}", color.R, color.G, color.B);
-            preview.Background = new SolidColorBrush(color);
-            value.Text = string.Format("{0}   RGB({1}, {2}, {3})", SelectedColor, color.R, color.G, color.B);
-            value.Foreground = color.R * 299 + color.G * 587 + color.B * 114 > 150000 ? Brushes.Black : Brushes.White;
+            HexValue.Text = SelectedColor;
+            HexValue.Foreground = PreviewTextBrush(color);
+            PlaceMarker();
         }
 
-        // UI: cancel leaves the caller's color unchanged.
-        public static string Ask(Window owner, string current, string defaultColor)
+        // RGB: choose the more legible text color for the selected swatch.
+        private static Brush PreviewTextBrush(Color color)
+        {
+            double luminance = color.ScR * .2126 + color.ScG * .7152 + color.ScB * .0722;
+            return luminance >= .179 ? Brushes.Black : Brushes.White;
+        }
+
+        // PICK: update the marker when the field changes size.
+        private void ResizeField(object sender, SizeChangedEventArgs e)
+        {
+            PlaceMarker();
+        }
+
+        // PICK: keep the marker visible at the edge of the field.
+        private void PlaceMarker()
+        {
+            Canvas.SetLeft(SelectionMarker, saturation * Math.Max(0, ColorField.ActualWidth - SelectionMarker.Width));
+            Canvas.SetTop(SelectionMarker, (1 - brightness) * Math.Max(0, ColorField.ActualHeight - SelectionMarker.Height));
+        }
+
+        // HSV: reuse a frozen rainbow brush across picker windows.
+        private static Brush CreateHueBrush()
+        {
+            var brush = new LinearGradientBrush
+            {
+                StartPoint = new Point(0, .5),
+                EndPoint = new Point(1, .5)
+            };
+            for (int index = 0; index <= 6; index++)
+            {
+                brush.GradientStops.Add(new GradientStop(FromHsv(index * 60, 1, 1), index / 6d));
+            }
+            brush.Freeze();
+            return brush;
+        }
+
+        // RGB: create the available presets with keyboard and screen reader access.
+        private void FillPalette()
+        {
+            var style = (Style)FindResource("Swatch");
+            foreach (var hex in Palette)
+            {
+                var color = ParseColor(hex);
+                var brush = new SolidColorBrush(color);
+                brush.Freeze();
+                var swatch = new Button { Style = style, Background = brush, ToolTip = hex, Tag = hex };
+                AutomationProperties.SetName(swatch, hex);
+                swatch.Click += (sender, args) => SelectRgb(color);
+                PaletteGrid.Children.Add(swatch);
+            }
+        }
+
+        // RGB: stage the factory color in the dialog.
+        private void ResetColor(object sender, RoutedEventArgs e)
+        {
+            SelectRgb(defaultColor);
+        }
+
+        // UI: accept the staged color.
+        private void ApplyColor(object sender, RoutedEventArgs e)
+        {
+            DialogResult = true;
+        }
+
+        // UI: open the picker at a size that fits the owner's monitor.
+        internal static string Ask(Window owner, string title, string current, string defaultColor)
         {
             var dialog = new ColorWindow(current, defaultColor)
             {
+                Title = Loc.Get(title),
                 Owner = owner,
                 Icon = owner.Icon
             };
+            Services.ScreenService.FitDialog(dialog, owner);
             return dialog.ShowDialog() == true ? dialog.SelectedColor : null;
         }
     }
